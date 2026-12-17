@@ -84,6 +84,9 @@ test("JWT verification loads the current account and session and enforces role, 
       assert.equal(await statusFor(await token({ audience: "other-api" })), 401);
       assert.equal(await statusFor(await token({ subject: "invalid" })), 401);
       const valid = await token();
+      const [header, payload, signature] = valid.split(".");
+      const changedSignature = (signature.startsWith("A") ? "B" : "A") + signature.slice(1);
+      assert.equal(await statusFor([header, payload, changedSignature].join(".")), 401);
       assert.equal(await statusFor(valid), 204);
       assert.equal(jwksRequests, 1);
 

@@ -63,10 +63,11 @@ test("MongoDB donation workflow, donor overview and profile authorization",
         return { _id, token, email: name + "@example.test" };
       }
 
-      const [owner, donor, other, admin, volunteer, blocked, incomplete] = await Promise.all([
+      const [owner, donor, other, admin, volunteer, blocked, incomplete, blockedVolunteer, blockedAdmin] = await Promise.all([
         account("owner"), account("donor"), account("other"), account("admin", "admin"),
         account("volunteer", "volunteer"), account("blocked", "donor", "blocked"),
         account("incomplete", "donor", "active", false),
+        account("blocked-volunteer", "volunteer", "blocked"), account("blocked-admin", "admin", "blocked"),
       ]);
 
       async function send(path = "", { user, method = "GET", body, version } = {}) {
@@ -96,6 +97,14 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.equal((await create(blocked)).status, 403);
       assert.equal((await create(incomplete)).status, 403);
       assert.equal((await create(volunteer)).status, 403);
+      for (const user of [blocked, blockedVolunteer, blockedAdmin]) {
+        assert.equal((await send("/manage", { user })).status, 403);
+        assert.equal((await send(path, { user })).status, 403);
+        assert.equal((await send(path + "/status", { user, method: "PATCH", body: { status: "done" } })).status, 403);
+        const response = await fetch(origin + "/api/users", { headers: { Authorization: "Bearer " + user.token } });
+        assert.equal(response.status, 403);
+        assert.deepEqual(await response.json(), { message: "This account cannot access LifeFlow." });
+      }
       assert.equal((await create(owner, { ...sample, status: "done" })).status, 400);
       assert.equal((await create(owner, { ...sample, recipientDistrict: "2" })).status, 400);
       assert.equal((await send("/not-an-id", { user: owner })).status, 400);

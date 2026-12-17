@@ -1,16 +1,23 @@
 import { Router } from "express";
 import { isDatabaseReady } from "../config/database.js";
 
-const healthRouter = Router();
+export function createHealthRouter(prepareDatabase) {
+  const router = Router();
 
-healthRouter.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+  router.get("/health", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ status: "ok" });
+  });
 
-healthRouter.get("/health/ready", async (_req, res) => {
-  const ready = await isDatabaseReady();
-  res.set("Cache-Control", "no-store");
-  res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
-});
-
-export default healthRouter;
+  router.get("/health/ready", async (_req, res) => {
+    let ready = false;
+    try {
+      await prepareDatabase?.();
+      ready = await isDatabaseReady();
+    } catch {
+      // Keep readiness diagnostics generic.
+    }
+    res.set("Cache-Control", "no-store").status(ready ? 200 : 503)
+      .json({ status: ready ? "ready" : "unavailable" });
+  });
+  return router;
+}

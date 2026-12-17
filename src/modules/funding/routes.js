@@ -132,7 +132,7 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
   return router;
 }
 
-export function createStripeWebhook(database = getDatabase, config = stripeConfiguration()) {
+export function createStripeWebhook(database = getDatabase, config = stripeConfiguration(), prepareDatabase) {
   const router = Router();
   router.post("/stripe", express.raw({ type: "application/json", limit: "256kb", inflate: false }), async (req, res) => {
     if (!config.stripe || !config.webhookSecret) throw new ApiError(503, "Stripe webhook is unavailable.");
@@ -144,6 +144,7 @@ export function createStripeWebhook(database = getDatabase, config = stripeConfi
     } catch {
       throw new ApiError(400, "Stripe signature is missing or invalid.");
     }
+    await prepareDatabase?.();
     await reconcileStripeEvent(database(), event);
     noStore(res).json({ received: true });
   });

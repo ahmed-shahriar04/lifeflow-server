@@ -2,7 +2,7 @@
   "name": "server",
   "version": "1.0.0",
   "description": "",
-  "main": "src/server.js",
+  "main": "app.js",
   "scripts": {
     "dev": "nodemon --signal SIGTERM src/server.js",
     "start": "node src/server.js",

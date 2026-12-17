@@ -13,16 +13,23 @@ import { stripeConfiguration } from "./modules/funding/stripe.js";
 import locationRouter from "./modules/locations/routes.js";
 import { createPublicRouter } from "./modules/public/routes.js";
 import { createUsersRouter } from "./modules/users/routes.js";
-import healthRouter from "./routes/health.js";
+import { createHealthRouter } from "./routes/health.js";
+import ApiError from "./utils/ApiError.js";
 
-export function createApp({ clientOrigins, authOrigin }) {
-  const app = express();
-
+export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustProxy = false, app = express() }) {
   app.disable("x-powered-by");
+  app.set("trust proxy", trustProxy);
   app.use(helmet());
   app.use(cors({ origin: clientOrigins }));
   const stripe = stripeConfiguration();
-  app.use("/api/webhooks", createStripeWebhook(undefined, stripe));
+  async function initializeDatabase() {
+    try {
+      if (!await prepareDatabase()) throw new Error();
+    } catch {
+      throw new ApiError(503, "Database is temporarily unavailable.");
+    }
+  }
+  app.use("/api/webhooks", createStripeWebhook(undefined, stripe, prepareDatabase && initializeDatabase));
   app.use("/api", rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
@@ -30,10 +37,19 @@ export function createApp({ clientOrigins, authOrigin }) {
     legacyHeaders: false,
     message: { message: "Too many requests. Try again later." },
   }));
+  app.use("/api", createHealthRouter(prepareDatabase));
+  if (prepareDatabase) {
+    app.use([
+      "/api/users", "/api/donation-requests", "/api/dashboard", "/api/donors",
+      "/api/fundings", "/api/public/statistics", "/api/contact",
+    ], async (_req, _res, next) => {
+      await initializeDatabase();
+      next();
+    });
+  }
   app.use("/api/users", createUsersRouter(authOrigin));
   app.use(express.json({ limit: "100kb" }));
   app.use("/api/ai", createChatRouter());
-  app.use("/api", healthRouter);
   app.use("/api/locations", locationRouter);
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
   app.use("/api/donation-requests", createDonationRouter(authOrigin));

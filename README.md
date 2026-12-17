@@ -1,26 +1,49 @@
 # LifeFlow API
 
-Express and MongoDB foundation for the LifeFlow blood donation application.
+The Express API serves LifeFlow's blood donation requests, donor search, staff dashboards, contact form, avatars, test funding, and blood donation chatbot. Better Auth runs in the Next.js frontend. Express independently verifies JWTs and checks the current session, account status, and permissions in MongoDB.
 
-## Local development
+Production API and frontend URLs are pending confirmation after deployment.
 
-Run `npm ci` and `npm run dev` from this directory. Development can start without MongoDB. To enable the database, copy `.env.example` to `.env` and set `MONGODB_URI` to an authorized MongoDB connection string. `MONGODB_DB_NAME` defaults to `lifeflow`. Set `CLIENT_URL` to a comma-separated list of HTTP(S) client origins when the client runs outside the default local origin. `PORT` defaults to `5000`. In production, use `NODE_ENV=production` and `npm start`. When MongoDB is configured, startup requires a working connection and permission to initialize application indexes.
+- [Server repository](https://github.com/ahmed-shahriar04/lifeflow-server)
+- [Next.js client repository](https://github.com/ahmed-shahriar04/lifeflow-client)
 
-Run `npm test` for the backend foundation tests. The tests use an isolated loopback listener for the unreachable-database case and disregard local MongoDB credentials.
+## Local setup
+
+Use Node.js 24 and npm. Copy `.env.example` to `.env`, supply your database configuration, then run:
+
+```text
+npm ci
+npm run dev
+```
+
+`npm start` uses the same local listener with graceful shutdown. Run `npm test` for the backend suite. Database integration tests require `LIFEFLOW_TEST_MONGODB_URI` pointing at an isolated loopback MongoDB replica set. The API uses Express, the MongoDB driver, Zod, JOSE, Helmet, CORS, express-rate-limit, Sharp, and the Stripe SDK. The chatbot uses Gemini REST.
 
 - `GET /api/health` reports HTTP liveness.
-- `GET /api/health/ready` returns 200 for a ready database or 503 when unavailable.
+- `GET /api/health/ready` reports database readiness with HTTP 200 or 503.
 - `GET /api/locations/districts` lists districts.
 - `GET /api/locations/upazilas?districtId=...` lists upazilas for a district.
 
-## Collection plan
+## Environment variables
 
-- Better Auth will manage its own user, session, account, and verification collections in Phase 03, plus JWKS if the JWT plugin requires it. Confirm collection names, field mappings, and user ID types when wiring the adapter. The user record will carry name, email, image, blood group, district and upazila IDs, role, status, and creation/update timestamps. Registration defaults to donor and active. Public registration cannot set role or status, and ordinary profile updates cannot change email, role, or status.
-- `donationRequests` will hold requester and donor IDs, recipient name, district and upazila IDs, hospital, address, blood group, local donation date and time, request message, status, and creation/update timestamps. The initial status is pending and the donor ID starts null. Store and validate `YYYY-MM-DD` and `HH:mm` as local values in `Asia/Dhaka`. Use explicit zone conversion when an instant is needed and persist creation/update timestamps as BSON dates. Resolve requester and donor display details through authorized user lookups.
-- `fundings` will hold user ID, integer minor-unit amount, currency, payment provider, reference, status, and creation/paid timestamps. The funding phase will choose the provider, currency, and provider-specific fields.
+| Variable | Local example or purpose |
+| --- | --- |
+| `CLIENT_URL` | `http://localhost:3000`. Only trusted frontend origins, comma-separated if needed. |
+| `BETTER_AUTH_URL` | `http://localhost:3000`. Canonical frontend origin used for JWT issuer, JWKS, and payment redirects. |
+| `MONGODB_URI`, `MONGODB_DB_NAME` | Authorized MongoDB connection and database name. The default database is `lifeflow`. |
+| `IMGBB_API_KEY` | Required for avatar uploads. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Test-mode key and endpoint-specific signing secret. Leave unset until test funding is configured. |
+| `STRIPE_MIN_AMOUNT_MINOR`, `STRIPE_MAX_AMOUNT_MINOR` | Optional USD cent bounds, defaulting to 100 and 100000. Currency is fixed to USD in code. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional. The chatbot returns a temporary-unavailability response without both. |
+| `PORT`, `NODE_ENV` | Local listener defaults to port 5000 and development. Vercel manages runtime and listener settings. |
 
-Startup creates named indexes for chronological donation and funding listings, donations by requester or status, and unique nonempty funding references within each provider. Search and user-specific funding indexes can follow the corresponding queries.
+## Vercel and MongoDB Atlas
+
+Import the server repository with the Express preset, the repository root, and Node.js 24.x. Leave the build command and output directory at their defaults. Vercel loads the default Express export in `app.js`. It uses the same routes as local startup and lazily initializes a single MongoDB connection pool and its indexes per warm instance. MongoDB must allow the runtime to create the required named indexes. The Atlas cluster must support transactions for administrator lockout protection.
+
+Set `CLIENT_URL` and `BETTER_AUTH_URL` to the final HTTPS frontend origin. Keep Vercel system environment variables enabled. Choose a function region near Atlas. Give each project a database-scoped account and allowlist its verified egress addresses in Atlas. Use a separately scoped database and origins for previews.
+
+The default Vercel body limit accommodates the app's 2 MiB avatar uploads, 3 MiB profile JSON, and 256 KiB webhook limit. Cold starts may add database and index-check latency. Rate limits and concurrency counters are per instance, and each warm server instance maintains its own pool. For hosted Stripe, configure `POST /api/webhooks/stripe` on the final API origin using that endpoint's signing secret and the four Checkout events supported by the app. Funding totals exclude pending payments and represent gross verified payments before refunds. Live provider verification is pending.
 
 ## Location data
 
-District and upazila data comes from [Bangladesh GeoCode by Nuhil Mehdy and contributors](https://github.com/nuhil/bangladesh-geocode/tree/c4b950b5cd2a65d42d75b12f7fad459e12777df6). This snapshot keeps the original IDs, district relationships, and English names. The repository incorporates names from the Bangladesh Bureau of Statistics through the [Bangladesh COD-AB dataset](https://data.humdata.org/dataset/cod-ab-bgd), attributed under [CC BY-IGO](https://creativecommons.org/licenses/by/3.0/igo/). The source repository's MIT notice is included in [src/data/LICENSE](src/data/LICENSE).
+District and upazila data comes from [Bangladesh GeoCode by Nuhil Mehdy and contributors](https://github.com/nuhil/bangladesh-geocode/tree/c4b950b5cd2a65d42d75b12f7fad459e12777df6). This snapshot keeps the original IDs, district relationships, and English names. It incorporates Bangladesh Bureau of Statistics data through the [Bangladesh COD-AB dataset](https://data.humdata.org/dataset/cod-ab-bgd) under [CC BY-IGO](https://creativecommons.org/licenses/by-igo/). The source repository's MIT notice is in [src/data/LICENSE](src/data/LICENSE).

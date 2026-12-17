@@ -4,6 +4,7 @@ import { initializeIndexes } from "./indexes.js";
 let client;
 let database;
 let connection;
+let retryAfter = 0;
 let readinessCheck;
 let ready = false;
 let checkedAt = 0;
@@ -11,6 +12,7 @@ let checkedAt = 0;
 export function connectDatabase({ mongoUri, databaseName }) {
   if (!mongoUri) return Promise.resolve(null);
   if (connection) return connection;
+  if (Date.now() < retryAfter) return Promise.reject(new Error("Database initialization is temporarily unavailable."));
 
   connection = (async () => {
     client = new MongoClient(mongoUri, {
@@ -24,7 +26,16 @@ export function connectDatabase({ mongoUri, databaseName }) {
     await initializeIndexes(connectedDatabase);
     database = connectedDatabase;
     return database;
-  })();
+  })().catch(async (error) => {
+    try {
+      await client?.close();
+    } finally {
+      client = undefined;
+      connection = undefined;
+      retryAfter = Date.now() + 2_000;
+    }
+    throw error;
+  });
 
   return connection;
 }
@@ -56,6 +67,7 @@ export async function closeDatabase() {
   await client?.close();
   client = undefined;
   connection = undefined;
+  retryAfter = 0;
   readinessCheck = undefined;
   checkedAt = 0;
 }

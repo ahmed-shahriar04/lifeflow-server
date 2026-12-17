@@ -5,6 +5,7 @@ import { collections } from "../../config/indexes.js";
 import { donationStatuses } from "../../constants/statuses.js";
 import { createAuthentication, requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
+import { fundingTotals } from "../funding/records.js";
 import { trendWindow } from "./trends.js";
 
 const query = z.strictObject({ period: z.enum(["day", "week", "month"]).default("day") });
@@ -19,7 +20,7 @@ export function createDashboardRouter(authOrigin, database = getDatabase) {
       const { points, start, end } = trendWindow(period);
       const db = database();
       const requests = db.collection(collections.donationRequests);
-      const [totalDonors, groups, trend] = await Promise.all([
+      const [totalDonors, groups, trend, totals] = await Promise.all([
         db.collection("user").countDocuments({ role: "donor" }, options),
         requests.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }], options).toArray(),
         requests.aggregate([
@@ -31,6 +32,7 @@ export function createDashboardRouter(authOrigin, database = getDatabase) {
             count: { $sum: 1 },
           } },
         ], options).toArray(),
+        fundingTotals(db).catch(() => null),
       ]);
       const counts = Object.fromEntries(donationStatuses.map((status) => [
         status, groups.find(({ _id }) => _id === status)?.count ?? 0,
@@ -38,7 +40,7 @@ export function createDashboardRouter(authOrigin, database = getDatabase) {
       const countsByDate = new Map(trend.map(({ _id, count }) => [_id, count]));
       res.set("Cache-Control", "no-store").json({
         totalDonors, totalRequests: Object.values(counts).reduce((sum, count) => sum + count, 0),
-        counts, fundingAvailable: false,
+        counts, fundingAvailable: totals !== null, fundingTotals: totals ?? [],
         trend: points.map(({ key }) => ({ date: key, count: countsByDate.get(key) ?? 0 })),
       });
     });

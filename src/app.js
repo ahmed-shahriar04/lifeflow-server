@@ -7,6 +7,8 @@ import { createAvatarRouter } from "./modules/avatars/routes.js";
 import { createDonationRouter } from "./modules/donations/routes.js";
 import { createDashboardRouter } from "./modules/dashboard/routes.js";
 import { createDonorRouter } from "./modules/donors/routes.js";
+import { createFundingRouter, createStripeWebhook } from "./modules/funding/routes.js";
+import { stripeConfiguration } from "./modules/funding/stripe.js";
 import locationRouter from "./modules/locations/routes.js";
 import { createPublicRouter } from "./modules/public/routes.js";
 import { createUsersRouter } from "./modules/users/routes.js";
@@ -18,6 +20,8 @@ export function createApp({ clientOrigins, authOrigin }) {
   app.disable("x-powered-by");
   app.use(helmet());
   app.use(cors({ origin: clientOrigins }));
+  const stripe = stripeConfiguration();
+  app.use("/api/webhooks", createStripeWebhook(undefined, stripe));
   app.use("/api", rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
@@ -33,6 +37,7 @@ export function createApp({ clientOrigins, authOrigin }) {
   app.use("/api/donation-requests", createDonationRouter(authOrigin));
   app.use("/api/dashboard", createDashboardRouter(authOrigin));
   app.use("/api/donors", createDonorRouter());
+  app.use("/api/fundings", createFundingRouter(authOrigin, undefined, stripe));
   app.use("/api", createPublicRouter(clientOrigins));
   app.use(notFound);
   app.use(handleError);

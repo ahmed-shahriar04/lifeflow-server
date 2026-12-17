@@ -1,0 +1,66 @@
+import { getDistrict, getUpazilas } from "../locations/locations.js";
+
+export const publicFields = {
+  recipientName: 1, recipientDistrict: 1, recipientUpazila: 1, bloodGroup: 1,
+  donationDate: 1, donationTime: 1, status: 1,
+};
+
+export const privateFields = {
+  ...publicFields, requesterId: 1, donorId: 1, hospitalName: 1, fullAddress: 1,
+  requestMessage: 1, createdAt: 1, updatedAt: 1,
+};
+
+export function presentPublic(row) {
+  const { _id, recipientName, recipientDistrict, recipientUpazila, bloodGroup, donationDate, donationTime, status } = row;
+  return {
+    id: _id.toHexString(), recipientName, bloodGroup, donationDate, donationTime, status,
+    district: getDistrict(recipientDistrict)?.name ?? "",
+    upazila: getUpazilas(recipientDistrict).find(({ id }) => id === recipientUpazila)?.name ?? "",
+  };
+}
+
+export function isOwner(row, user) {
+  return row.requesterId?.equals(user._id) ?? false;
+}
+
+export function permissions(row, user) {
+  const owner = isOwner(row, user);
+  const manage = user.role === "admin" || user.role === "volunteer";
+  const edit = user.role === "admin" || (user.role === "donor" && owner);
+  return {
+    edit,
+    remove: edit,
+    confirm: row.status === "pending" && !row.donorId && !owner,
+    changeStatus: row.status === "inprogress" && (manage || owner),
+  };
+}
+
+export async function loadPeople(db, ids) {
+  const unique = [...new Map(ids.filter(Boolean).map((id) => [id.toHexString(), id])).values()];
+  if (!unique.length) return new Map();
+  const records = await db.collection("user").find({ _id: { $in: unique } }, {
+    projection: { name: 1, email: 1 }, timeoutMS: 2000,
+  }).toArray();
+  return new Map(records.map(({ _id, name, email }) => [_id.toHexString(), { name, email }]));
+}
+
+export function presentManaged(row, user, people) {
+  return {
+    ...presentPublic(row),
+    updatedAt: row.updatedAt.toISOString(),
+    donor: row.status === "inprogress" ? people.get(row.donorId?.toHexString()) ?? null : null,
+    actions: permissions(row, user),
+  };
+}
+
+export function presentDetails(row, user, people) {
+  return {
+    ...presentManaged(row, user, people),
+    requester: people.get(row.requesterId.toHexString()) ?? null,
+    recipientDistrict: row.recipientDistrict,
+    recipientUpazila: row.recipientUpazila,
+    hospitalName: row.hospitalName,
+    fullAddress: row.fullAddress,
+    requestMessage: row.requestMessage,
+  };
+}

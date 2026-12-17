@@ -2,6 +2,7 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { getDatabase } from "../../config/database.js";
+import { collections } from "../../config/indexes.js";
 import { validate } from "../../middleware/validate.js";
 import ApiError from "../../utils/ApiError.js";
 import { districts } from "../locations/locations.js";
@@ -37,7 +38,16 @@ export function createPublicRouter(clientOrigins, database = getDatabase) {
       }
     }
 
-    res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=30").json(cached);
+    try {
+      const requests = database().collection(collections.donationRequests);
+      const [pendingRequests, completedDonations] = await Promise.all([
+        requests.countDocuments({ status: "pending" }, { timeoutMS: 1500 }),
+        requests.countDocuments({ status: "done" }, { timeoutMS: 1500 }),
+      ]);
+      res.set("Cache-Control", "no-store").json({ ...cached, pendingRequests, completedDonations });
+    } catch {
+      throw new ApiError(503, "Public statistics are temporarily unavailable.");
+    }
   });
 
   const spamLimit = {

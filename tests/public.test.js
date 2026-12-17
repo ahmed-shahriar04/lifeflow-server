@@ -25,18 +25,24 @@ async function serve(database, checks) {
 test("statistics exposes only the donor count and supported districts and reuses a cached count", async () => {
   let reads = 0;
   const database = () => ({ collection(name) {
-    assert.equal(name, "user");
     return { async countDocuments(query, options) {
-      assert.deepEqual(query, { role: "donor" });
       assert.equal(options.timeoutMS, 1500);
-      reads++;
-      return 2;
+      if (name === "user") {
+        assert.deepEqual(query, { role: "donor" });
+        reads++;
+        return 2;
+      }
+      assert.equal(name, "donationRequests");
+      assert(["pending", "done"].includes(query.status));
+      return query.status === "pending" ? 3 : 1;
     } };
   } });
   await serve(database, async (url) => {
     for (const response of await Promise.all([fetch(url + "/public/statistics"), fetch(url + "/public/statistics")])) {
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { registeredDonors: 2, supportedDistricts: 64 });
+      assert.deepEqual(await response.json(), {
+        registeredDonors: 2, supportedDistricts: 64, pendingRequests: 3, completedDonations: 1,
+      });
     }
     assert.equal(reads, 1);
   });

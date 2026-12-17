@@ -1,0 +1,156 @@
+import { Router } from "express";
+import { ObjectId } from "mongodb";
+import { z } from "zod";
+import { getDatabase } from "../../config/database.js";
+import { collections } from "../../config/indexes.js";
+import { defaultDonationStatus } from "../../constants/statuses.js";
+import { createAuthentication, requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
+import { validate } from "../../middleware/validate.js";
+import ApiError from "../../utils/ApiError.js";
+import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
+import {
+  isOwner, loadPeople, permissions, presentDetails, presentManaged, presentPublic, privateFields, publicFields,
+} from "./presentation.js";
+import { donationFilters, donationInput, donationParams, statusChange } from "./validation.js";
+
+const emptyBody = z.strictObject({}).optional();
+const options = { timeoutMS: 2500 };
+const sort = { createdAt: -1, _id: -1 };
+
+async function list(collection, filter, pagination, projection) {
+  const { skip, limit } = getPagination(pagination);
+  const [rows, total] = await Promise.all([
+    collection.find(filter, { ...options, projection, sort, skip, limit }).toArray(),
+    collection.countDocuments(filter, options),
+  ]);
+  return { rows, pagination: getPaginationMetadata(pagination, total) };
+}
+
+function noStore(res) {
+  return res.set("Cache-Control", "no-store");
+}
+
+function checkVersion(req, row) {
+  const supplied = req.get("If-Match");
+  if (supplied && supplied !== JSON.stringify(row.updatedAt.toISOString())) {
+    throw new ApiError(409, "This request changed. Reload it and try again.");
+  }
+}
+
+function nextTimestamp(row) {
+  return new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1));
+}
+
+function conflict() {
+  throw new ApiError(409, "This request changed. Reload it and try again.");
+}
+
+export function createDonationRouter(authOrigin, database = getDatabase) {
+  const router = Router();
+  const auth = [createAuthentication(authOrigin, database), requireActive, requireCompleteProfile];
+  const management = requireRoles("admin", "volunteer");
+  const donors = requireRoles("donor");
+  const params = validate({ params: donationParams });
+  const requests = () => database().collection(collections.donationRequests);
+
+  async function find(res) {
+    const id = new ObjectId(res.locals.input.params.id);
+    const row = await requests().findOne({ _id: id }, { ...options, projection: privateFields });
+    if (!row) throw new ApiError(404, "Donation request not found.");
+    return row;
+  }
+
+  router.get("/", validate({ query: paginationSchema }), async (_req, res) => {
+    const data = await list(requests(), { status: "pending" }, res.locals.input.query, publicFields);
+    noStore(res).json({ requests: data.rows.map(presentPublic), pagination: data.pagination });
+  });
+
+  async function managedList(res, filter) {
+    const { query } = res.locals.input;
+    if (query.status) filter.status = query.status;
+    const data = await list(requests(), filter, query, { ...publicFields, requesterId: 1, donorId: 1, updatedAt: 1 });
+    const people = await loadPeople(database(), data.rows.filter(({ status }) => status === "inprogress").map(({ donorId }) => donorId));
+    noStore(res).json({
+      requests: data.rows.map((row) => presentManaged(row, res.locals.user, people)),
+      pagination: data.pagination,
+    });
+  }
+
+  router.get("/mine", ...auth, donors, validate({ query: donationFilters }), async (_req, res) => {
+    await managedList(res, { requesterId: res.locals.user._id });
+  });
+
+  router.get("/manage", ...auth, management, validate({ query: donationFilters }), async (_req, res) => {
+    await managedList(res, {});
+  });
+
+  router.post("/", ...auth, donors, validate({ body: donationInput }), async (_req, res) => {
+    const now = new Date();
+    const result = await requests().insertOne({
+      ...res.locals.input.body, requesterId: res.locals.user._id, donorId: null,
+      status: defaultDonationStatus, createdAt: now, updatedAt: now,
+    }, options);
+    noStore(res).status(201).json({ id: result.insertedId.toHexString(), status: defaultDonationStatus });
+  });
+
+  router.get("/:id", ...auth, params, async (_req, res) => {
+    const row = await find(res);
+    const user = res.locals.user;
+    if (row.status !== "pending" && !isOwner(row, user) && !row.donorId?.equals(user._id) &&
+        user.role !== "admin" && user.role !== "volunteer") {
+      throw new ApiError(404, "Donation request not found.");
+    }
+    const people = await loadPeople(database(), [row.requesterId, row.status === "inprogress" ? row.donorId : null]);
+    noStore(res).json(presentDetails(row, user, people));
+  });
+
+  router.patch("/:id", ...auth, validate({ params: donationParams, body: donationInput }), async (req, res) => {
+    const row = await find(res);
+    if (!permissions(row, res.locals.user).edit) throw new ApiError(403, "You cannot edit this request.");
+    checkVersion(req, row);
+    const result = await requests().updateOne({ _id: row._id, updatedAt: row.updatedAt }, {
+      $set: { ...res.locals.input.body, updatedAt: nextTimestamp(row) },
+    }, options);
+    if (!result.matchedCount) conflict();
+    noStore(res).sendStatus(204);
+  });
+
+  router.delete("/:id", ...auth, params, async (req, res) => {
+    const row = await find(res);
+    if (!permissions(row, res.locals.user).remove) throw new ApiError(403, "You cannot delete this request.");
+    checkVersion(req, row);
+    const result = await requests().deleteOne({ _id: row._id, updatedAt: row.updatedAt }, options);
+    if (!result.deletedCount) conflict();
+    noStore(res).sendStatus(204);
+  });
+
+  router.post("/:id/confirm", ...auth, validate({ params: donationParams, body: emptyBody }), async (req, res) => {
+    const row = await find(res);
+    const user = res.locals.user;
+    if (isOwner(row, user)) throw new ApiError(403, "You cannot confirm your own request.");
+    if (!permissions(row, user).confirm) conflict();
+    checkVersion(req, row);
+    const result = await requests().updateOne({
+      _id: row._id, requesterId: { $ne: user._id }, status: "pending", donorId: null, updatedAt: row.updatedAt,
+    }, { $set: { donorId: user._id, status: "inprogress", updatedAt: nextTimestamp(row) } }, options);
+    if (!result.matchedCount) conflict();
+    noStore(res).sendStatus(204);
+  });
+
+  router.patch("/:id/status", ...auth, validate({ params: donationParams, body: statusChange }), async (req, res) => {
+    const row = await find(res);
+    const user = res.locals.user;
+    if (!isOwner(row, user) && user.role !== "admin" && user.role !== "volunteer") {
+      throw new ApiError(403, "You cannot change this request’s status.");
+    }
+    if (!permissions(row, user).changeStatus) conflict();
+    checkVersion(req, row);
+    const result = await requests().updateOne({
+      _id: row._id, status: "inprogress", updatedAt: row.updatedAt,
+    }, { $set: { status: res.locals.input.body.status, updatedAt: nextTimestamp(row) } }, options);
+    if (!result.matchedCount) conflict();
+    noStore(res).sendStatus(204);
+  });
+
+  return router;
+}

@@ -3,10 +3,10 @@ import { rateLimit } from "express-rate-limit";
 import sharp from "sharp";
 import ApiError from "../../utils/ApiError.js";
 
-const imageTypes = new Map([
+export const imageTypes = new Map([
   ["image/jpeg", "jpeg"], ["image/png", "png"], ["image/webp", "webp"],
 ]);
-const sizeLimit = 2 * 1024 * 1024;
+export const sizeLimit = 2 * 1024 * 1024;
 
 export async function normalizeAvatar(buffer, contentType) {
   const format = imageTypes.get(contentType);
@@ -26,12 +26,43 @@ export async function normalizeAvatar(buffer, contentType) {
   }
 }
 
+let uploads = 0;
+
+export async function uploadAvatar(buffer, contentType) {
+  if (uploads >= 4) throw new ApiError(503, "Avatar uploads are busy. Try again shortly.");
+  uploads++;
+  try {
+    const image = await normalizeAvatar(buffer, contentType);
+    if (!process.env.IMGBB_API_KEY?.trim()) throw new ApiError(503, "Avatar uploads are temporarily unavailable.");
+    const form = new FormData();
+    form.set("key", process.env.IMGBB_API_KEY.trim());
+    form.set("image", new Blob([image], { type: "image/webp" }), "avatar.webp");
+
+    let url;
+    try {
+      const result = await fetch("https://api.imgbb.com/1/upload", {
+        method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(8_000),
+      });
+      if (result.ok) url = URL.parse((await result.json())?.data?.url);
+    } catch {
+      // The provider response and request credentials stay server-side.
+    }
+
+    if (!url || url.origin !== "https://i.ibb.co" || url.username || url.password) {
+      throw new ApiError(503, "Avatar upload failed. Try again later.");
+    }
+    return url.href;
+  } finally {
+    uploads--;
+  }
+}
+
 export function createAvatarRouter(clientOrigins) {
   const router = Router();
   const windowMs = 15 * 60 * 1000;
   const limits = { windowMs, standardHeaders: "draft-8", legacyHeaders: false,
     message: { message: "Too many avatar uploads. Try again later." } };
-  let uploads = 0;
+
 
   router.post("/",
     (req, _res, next) => {
@@ -43,32 +74,8 @@ export function createAvatarRouter(clientOrigins) {
     rateLimit({ ...limits, limit: 40, keyGenerator: () => "avatar-uploads" }),
     express.raw({ type: [...imageTypes.keys()], limit: sizeLimit, inflate: false }),
     async (req, res) => {
-      if (uploads >= 4) throw new ApiError(503, "Avatar uploads are busy. Try again shortly.");
-      uploads++;
-      try {
-        const image = await normalizeAvatar(req.body, req.is([...imageTypes.keys()]));
-        if (!process.env.IMGBB_API_KEY?.trim()) throw new ApiError(503, "Avatar uploads are temporarily unavailable.");
-        const form = new FormData();
-        form.set("key", process.env.IMGBB_API_KEY.trim());
-        form.set("image", new Blob([image], { type: "image/webp" }), "avatar.webp");
-
-        let url;
-        try {
-          const result = await fetch("https://api.imgbb.com/1/upload", {
-            method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(8_000),
-          });
-          if (result.ok) url = URL.parse((await result.json())?.data?.url);
-        } catch {
-          // The provider response and request credentials stay server-side.
-        }
-
-        if (!url || url.origin !== "https://i.ibb.co" || url.username || url.password) {
-          throw new ApiError(503, "Avatar upload failed. Try again later.");
-        }
-        res.set("Cache-Control", "no-store").status(201).json({ image: url.href });
-      } finally {
-        uploads--;
-      }
+      const image = await uploadAvatar(req.body, req.is([...imageTypes.keys()]));
+      res.set("Cache-Control", "no-store").status(201).json({ image });
     },
   );
 

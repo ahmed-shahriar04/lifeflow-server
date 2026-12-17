@@ -23,10 +23,10 @@ export function createApp({ clientOrigins, authOrigin }) {
     legacyHeaders: false,
     message: { message: "Too many requests. Try again later." },
   }));
+  app.use("/api/users", createUsersRouter(authOrigin));
   app.use(express.json({ limit: "100kb" }));
   app.use("/api", healthRouter);
   app.use("/api/locations", locationRouter);
-  app.use("/api/users", createUsersRouter(authOrigin));
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
   app.use("/api/donation-requests", createDonationRouter(authOrigin));
   app.use("/api", createPublicRouter(clientOrigins));

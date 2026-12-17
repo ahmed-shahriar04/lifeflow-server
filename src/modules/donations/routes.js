@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { getDatabase } from "../../config/database.js";
 import { collections } from "../../config/indexes.js";
-import { defaultDonationStatus } from "../../constants/statuses.js";
+import { defaultDonationStatus, donationStatuses } from "../../constants/statuses.js";
 import { createAuthentication, requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import ApiError from "../../utils/ApiError.js";
@@ -78,6 +78,28 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
 
   router.get("/mine", ...auth, donors, validate({ query: donationFilters }), async (_req, res) => {
     await managedList(res, { requesterId: res.locals.user._id });
+  });
+
+  router.get("/mine/statistics", ...auth, donors, async (_req, res) => {
+    const user = res.locals.user;
+    const filter = { requesterId: user._id };
+    const [groups, rows] = await Promise.all([
+      requests().aggregate([
+        { $match: filter },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ], options).toArray(),
+      requests().find(filter, {
+        ...options, sort, limit: 3, projection: { ...publicFields, requesterId: 1, donorId: 1, updatedAt: 1 },
+      }).toArray(),
+    ]);
+    const counts = Object.fromEntries(donationStatuses.map((status) => [
+      status, groups.find(({ _id }) => _id === status)?.count ?? 0,
+    ]));
+    const people = await loadPeople(database(), rows.filter(({ status }) => status === "inprogress").map(({ donorId }) => donorId));
+    noStore(res).json({
+      counts, total: groups.reduce((total, { count }) => total + count, 0),
+      requests: rows.map((row) => presentManaged(row, user, people)),
+    });
   });
 
   router.get("/manage", ...auth, management, validate({ query: donationFilters }), async (_req, res) => {

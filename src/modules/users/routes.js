@@ -16,6 +16,7 @@ const profileInput = z.strictObject({
   bloodGroup: bloodGroupSchema,
   district: locationId,
   upazila: locationId,
+  donorSearchVisible: z.boolean().optional(),
   avatar: z.strictObject({
     type: z.enum([...imageTypes.keys()]),
     data: z.string().min(4).max(4 * Math.ceil(sizeLimit / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/),
@@ -29,6 +30,7 @@ function presentProfile(user) {
     districtName: getDistrict(district)?.name,
     upazilaName: getUpazilas(district).find(({ id }) => id === upazila)?.name,
     profileComplete: hasCompleteProfile(user),
+    donorSearchVisible: role === "donor" && user.donorSearchVisible === true,
   };
 }
 
@@ -51,8 +53,12 @@ export function createUsersRouter(authOrigin, database = getDatabase) {
     validate({ body: profileInput }),
     async (_req, res) => {
       const user = res.locals.user;
-      const { avatar, name, bloodGroup, district, upazila } = res.locals.input.body;
+      const { avatar, name, bloodGroup, district, upazila, donorSearchVisible } = res.locals.input.body;
       const fields = { name, bloodGroup, district, upazila };
+      if (donorSearchVisible !== undefined) {
+        if (user.role !== "donor") throw new ApiError(403, "Only donors can change donor search visibility.");
+        fields.donorSearchVisible = donorSearchVisible;
+      }
       if (avatar) {
         const bytes = Buffer.from(avatar.data, "base64");
         if (bytes.toString("base64") !== avatar.data) throw new ApiError(400, "Invalid image encoding.");
@@ -60,10 +66,10 @@ export function createUsersRouter(authOrigin, database = getDatabase) {
       }
       fields.updatedAt = new Date(Math.max(Date.now(), (user.updatedAt?.getTime() ?? 0) + 1));
       const updated = await database().collection("user").findOneAndUpdate({
-        _id: user._id, status: "active", updatedAt: user.updatedAt,
+        _id: user._id, role: user.role, status: "active", updatedAt: user.updatedAt,
       }, { $set: fields }, {
         returnDocument: "after", timeoutMS: 2000,
-        projection: { name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1 },
+        projection: { name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1, donorSearchVisible: 1 },
       });
       if (!updated) throw new ApiError(409, "Your profile changed. Reload before saving again.");
       res.set("Cache-Control", "no-store").json(presentProfile(updated));

@@ -4,6 +4,14 @@ export const collections = Object.freeze({
 });
 
 export async function initializeIndexes(database) {
+  await database.collection("user").createIndex({
+    bloodGroup: 1, district: 1, upazila: 1, name: 1, _id: 1,
+  }, {
+    name: "public_donor_search",
+    partialFilterExpression: { role: "donor", status: "active", donorSearchVisible: true },
+    timeoutMS: 15_000,
+  });
+
   await database.collection(collections.donationRequests).createIndexes([
     { name: "requester_created", key: { requesterId: 1, createdAt: -1 } },
     { name: "status_created", key: { status: 1, createdAt: -1 } },

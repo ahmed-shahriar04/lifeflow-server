@@ -53,7 +53,8 @@ test("funding workflow uses MongoDB, SDK-signed test fixtures and mocked Stripe 
       checkout: { sessions: {
         async create(input, { idempotencyKey }) {
           assert.equal(input.mode, "payment");
-          assert.deepEqual(input.payment_method_types, ["card"]);
+          assert.deepEqual(input.allowed_payment_method_types, ["card"]);
+          assert.equal("payment_method_types" in input, false);
           assert.equal(input.success_url, origin + "/funding/success?session_id={CHECKOUT_SESSION_ID}");
           assert.equal(input.cancel_url, origin + "/funding/cancel");
           assert.equal(input.client_reference_id, input.metadata.fundingId);

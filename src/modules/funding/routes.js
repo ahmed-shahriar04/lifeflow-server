@@ -90,7 +90,7 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
         ? await config.stripe.checkout.sessions.retrieve(record.paymentReference)
         : await config.stripe.checkout.sessions.create({
           mode: "payment",
-          payment_method_types: ["card"],
+          allowed_payment_method_types: ["card"],
           client_reference_id: internalId,
           metadata: { lifeflow: "funding", fundingId: internalId },
           line_items: [{

@@ -8,6 +8,7 @@ import { bloodGroupSchema } from "../../utils/validation.js";
 import ApiError from "../../utils/ApiError.js";
 import { imageTypes, sizeLimit, uploadAvatar } from "../avatars/routes.js";
 import { getDistrict, getUpazilas, isValidLocation } from "../locations/locations.js";
+import { registerUserManagement } from "./management.js";
 
 const locationId = z.string().regex(/^[1-9]\d{0,5}$/);
 const profileInput = z.strictObject({
@@ -68,5 +69,6 @@ export function createUsersRouter(authOrigin, database = getDatabase) {
       res.set("Cache-Control", "no-store").json(presentProfile(updated));
     });
 
+  registerUserManagement(router, authenticate, database);
   return router;
 }

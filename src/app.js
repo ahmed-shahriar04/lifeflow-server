@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { handleError, notFound } from "./middleware/errors.js";
 import { createAvatarRouter } from "./modules/avatars/routes.js";
 import { createDonationRouter } from "./modules/donations/routes.js";
+import { createDashboardRouter } from "./modules/dashboard/routes.js";
 import locationRouter from "./modules/locations/routes.js";
 import { createPublicRouter } from "./modules/public/routes.js";
 import { createUsersRouter } from "./modules/users/routes.js";
@@ -29,6 +30,7 @@ export function createApp({ clientOrigins, authOrigin }) {
   app.use("/api/locations", locationRouter);
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
   app.use("/api/donation-requests", createDonationRouter(authOrigin));
+  app.use("/api/dashboard", createDashboardRouter(authOrigin));
   app.use("/api", createPublicRouter(clientOrigins));
   app.use(notFound);
   app.use(handleError);

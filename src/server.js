@@ -1,6 +1,73 @@
-import app from "./app.js";
-import { port } from "./config/env.js";
+import { createServer } from "node:http";
+import { createApp } from "./app.js";
+import { closeDatabase, connectDatabase } from "./config/database.js";
+import { readEnv } from "./config/env.js";
 
-app.listen(port, () => {
-  console.log("API listening.");
-});
+let server;
+let shuttingDown = false;
+
+async function shutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  const timer = setTimeout(() => {
+    console.error("Shutdown timed out.");
+    server?.closeAllConnections();
+    process.exit(1);
+  }, 10_000);
+  timer.unref();
+
+  try {
+    if (server?.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  } catch {
+    exitCode = 1;
+  }
+
+  try {
+    await closeDatabase();
+  } catch {
+    exitCode = 1;
+  } finally {
+    clearTimeout(timer);
+    process.exit(exitCode);
+  }
+}
+
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
+
+async function start() {
+  let env;
+  try {
+    env = readEnv();
+  } catch (error) {
+    console.error(error.message);
+    await shutdown(1);
+    return;
+  }
+
+  try {
+    await connectDatabase(env);
+  } catch {
+    if (!shuttingDown) console.error("Database initialization failed.");
+    await shutdown(1);
+    return;
+  }
+
+  if (shuttingDown) return;
+
+  server = createServer(createApp(env));
+  server.on("error", () => {
+    console.error("HTTP server failed.");
+    void shutdown(1);
+  });
+  server.listen(env.port, () => {
+    console.log(env.mongoUri ? "API listening." : "API listening in database-unconfigured mode.");
+  });
+}
+
+await start();

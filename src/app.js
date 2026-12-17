@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { handleError, notFound } from "./middleware/errors.js";
 import { createAvatarRouter } from "./modules/avatars/routes.js";
 import locationRouter from "./modules/locations/routes.js";
+import { createPublicRouter } from "./modules/public/routes.js";
 import { createUsersRouter } from "./modules/users/routes.js";
 import healthRouter from "./routes/health.js";
 
@@ -26,6 +27,7 @@ export function createApp({ clientOrigins, authOrigin }) {
   app.use("/api/locations", locationRouter);
   app.use("/api/users", createUsersRouter(authOrigin));
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
+  app.use("/api", createPublicRouter(clientOrigins));
   app.use(notFound);
   app.use(handleError);
 

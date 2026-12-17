@@ -133,7 +133,9 @@ test("funding workflow uses MongoDB, SDK-signed test fixtures and mocked Stripe 
     const checkStatus = (token, sessionId = id) => call("/fundings/checkout/" + sessionId, token);
     assert.equal((await checkStatus(other)).status, 404);
     assert.equal((await checkStatus(owner)).data.paymentStatus, "pending");
-    assert.deepEqual((await call("/fundings", owner)).data.contributions, []);
+    const emptyHistory = (await call("/fundings", owner)).data;
+    assert.deepEqual(emptyHistory.contributions, []);
+    assert.deepEqual(emptyHistory.statistics, { currency: "usd", amountMinor: 0, contributions: 0, contributors: 0 });
 
     const now = Math.floor(Date.now() / 1000);
     function webhook(type, object, { invalid = false, live = false, created = now } = {}) {
@@ -186,6 +188,14 @@ test("funding workflow uses MongoDB, SDK-signed test fixtures and mocked Stripe 
     const paginated = await call("/fundings?page=2&limit=1", owner);
     assert.equal(paginated.data.pagination.totalPages, 2);
     assert.equal(paginated.data.contributions.length, 1);
+    assert.deepEqual(paginated.data.statistics, { currency: "usd", amountMinor: 525, contributions: 1, contributors: 1 });
+    await db.collection("fundings").insertMany([
+      { ...verified, paymentReference: "cs_test_sameuserfixture", amountMinor: 275 },
+      { ...verified, paymentReference: "cs_test_otheruserfixture", userId: new ObjectId(), amountMinor: 100 },
+    ]);
+    const totals = (await call("/fundings?limit=1", owner)).data;
+    assert.equal(totals.contributions.length, 1);
+    assert.deepEqual(totals.statistics, { currency: "usd", amountMinor: 900, contributions: 3, contributors: 2 });
     assert.equal((await call("/dashboard/statistics", owner)).status, 403);
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));

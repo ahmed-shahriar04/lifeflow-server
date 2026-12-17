@@ -48,12 +48,19 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
     const fundings = fundingCollection(db);
     const query = res.locals.input.query;
     const { skip, limit } = getPagination(query);
-    const [rows, total] = await Promise.all([
+    const [rows, total, statistics] = await Promise.all([
       fundings.find(verifiedPayment, {
         ...options, sort: { paidAt: -1, _id: -1 }, skip, limit,
         projection: { _id: 0, userId: 1, amountMinor: 1, currency: 1, paidAt: 1 },
       }).toArray(),
       fundings.countDocuments(verifiedPayment, options),
+      fundings.aggregate([
+        { $match: { ...verifiedPayment, currency } },
+        { $group: { _id: "$userId", amountMinor: { $sum: "$amountMinor" }, contributions: { $sum: 1 } } },
+        { $group: { _id: null, amountMinor: { $sum: "$amountMinor" },
+          contributions: { $sum: "$contributions" }, contributors: { $sum: 1 } } },
+        { $project: { _id: 0, amountMinor: 1, contributions: 1, contributors: 1 } },
+      ], options).next(),
     ]);
     const names = rows.length ? await db.collection("user").find(
       { _id: { $in: rows.map(({ userId }) => userId) } }, { ...options, projection: { name: 1 } },
@@ -66,6 +73,7 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
       })),
       checkout: { available, currency, ...(config.bounds ?? {}) },
       pagination: getPaginationMetadata(query, total),
+      statistics: { currency, ...(statistics ?? { amountMinor: 0, contributions: 0, contributors: 0 }) },
     });
   });
 

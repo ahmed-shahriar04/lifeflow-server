@@ -11,6 +11,7 @@ import { bloodGroupSchema, donationStatusSchema, objectIdSchema, roleSchema, use
 test("environment defaults and CORS origin normalization", () => {
   assert.deepEqual(readEnv({}), {
     port: 5000, clientOrigins: ["http://localhost:3000"], mongoUri: "", databaseName: "lifeflow",
+    authOrigin: "http://localhost:3000",
   });
   assert.deepEqual(readEnv({ CLIENT_URL: "https://example.com/, http://localhost:3000" }).clientOrigins,
     ["https://example.com", "http://localhost:3000"]);

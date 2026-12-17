@@ -25,7 +25,12 @@ const envSchema = z.object({
     return true;
   }),
   MONGODB_DB_NAME: z.string().regex(/^[A-Za-z0-9_-]{1,63}$/),
-  BETTER_AUTH_URL: z.string().refine((value) => !value || isHttpUrl(value)),
+  BETTER_AUTH_URL: z.string().refine((value) => {
+    if (!isHttpUrl(value)) return false;
+    const url = new URL(value);
+    return url.pathname === "/" && (url.protocol === "https:" ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  }).transform((value) => new URL(value).origin),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production" && !value.MONGODB_URI) {
     context.addIssue({ code: "custom", path: ["MONGODB_URI"], message: "Required in production." });
@@ -39,7 +44,7 @@ export function readEnv(source = process.env) {
     CLIENT_URL: (source.CLIENT_URL ?? "http://localhost:3000").split(",").map((url) => url.trim()),
     MONGODB_URI: (source.MONGODB_URI ?? "").trim(),
     MONGODB_DB_NAME: (source.MONGODB_DB_NAME ?? "lifeflow").trim(),
-    BETTER_AUTH_URL: (source.BETTER_AUTH_URL ?? "").trim(),
+    BETTER_AUTH_URL: (source.BETTER_AUTH_URL || "http://localhost:3000").trim(),
   });
 
   if (!result.success) {
@@ -53,5 +58,6 @@ export function readEnv(source = process.env) {
     clientOrigins: env.CLIENT_URL,
     mongoUri: env.MONGODB_URI,
     databaseName: env.MONGODB_DB_NAME,
+    authOrigin: env.BETTER_AUTH_URL,
   };
 }

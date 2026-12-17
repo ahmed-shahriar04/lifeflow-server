@@ -85,7 +85,8 @@ test("staff analytics, administrative transitions and concurrent lockout protect
       assert.equal(result.cache, "no-store");
       assert.equal(result.data.totalDonors, 2);
       assert.equal(result.data.totalRequests, 4);
-      assert.equal(result.data.fundingAvailable, false);
+      assert.equal(result.data.fundingAvailable, true);
+      assert.deepEqual(result.data.fundingTotals, []);
       assert.deepEqual(result.data.counts, { pending: 1, inprogress: 1, done: 1, canceled: 1 });
       assert.deepEqual(result.data.trend.slice(-2).map(({ count }) => count), [1, 3]);
       for (const [period, length] of [["week", 8], ["month", 6]]) {

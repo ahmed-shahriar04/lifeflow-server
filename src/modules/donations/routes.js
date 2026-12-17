@@ -7,11 +7,11 @@ import { defaultDonationStatus, donationStatuses } from "../../constants/statuse
 import { createAuthentication, requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import ApiError from "../../utils/ApiError.js";
-import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
+import { getPagination, getPaginationMetadata } from "../../utils/pagination.js";
 import {
   isOwner, loadPeople, permissions, presentDetails, presentManaged, presentPublic, privateFields, publicFields,
 } from "./presentation.js";
-import { donationFilters, donationInput, donationParams, statusChange } from "./validation.js";
+import { donationFilters, donationInput, donationParams, publicDonationFilters, statusChange } from "./validation.js";
 
 const emptyBody = z.strictObject({}).optional();
 const options = { timeoutMS: 2500 };
@@ -60,8 +60,12 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
     return row;
   }
 
-  router.get("/", validate({ query: paginationSchema }), async (_req, res) => {
-    const data = await list(requests(), { status: "pending" }, res.locals.input.query, publicFields);
+  router.get("/", validate({ query: publicDonationFilters }), async (_req, res) => {
+    const query = res.locals.input.query;
+    const filter = { status: "pending" };
+    if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
+    if (query.districtId) filter.recipientDistrict = query.districtId;
+    const data = await list(requests(), filter, query, publicFields);
     noStore(res).json({ requests: data.rows.map(presentPublic), pagination: data.pagination });
   });
 

@@ -178,6 +178,28 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.equal(overview.data.total, 4);
       assert.deepEqual(overview.data.requests.map(({ recipientName }) => recipientName), ["Recent 4", "Recent 3", "Recent 2"]);
 
+      const secondDistrict = { ...sample, recipientDistrict: "2", recipientUpazila: "18" };
+      const filteredFixtures = [
+        { ...sample, bloodGroup: "A+", recipientName: "Pending A+ in district one" },
+        { ...secondDistrict, bloodGroup: "A+", recipientName: "Pending A+ in district two" },
+        { ...sample, bloodGroup: "A+", recipientName: "Completed A+ in district one" },
+      ];
+      await db.collection("donationRequests").insertMany(filteredFixtures.map((record, index) => ({
+        ...record, requesterId: owner._id, status: index === 2 ? "done" : "pending", createdAt: new Date(),
+      })));
+      const firstFilteredPage = await send("?bloodGroup=A%2B&limit=1");
+      const secondFilteredPage = await send("?bloodGroup=A%2B&limit=1&page=2");
+      assert.equal(firstFilteredPage.data.pagination.total, 2);
+      assert.equal(secondFilteredPage.data.pagination.total, 2);
+      assert.notEqual(firstFilteredPage.data.requests[0].id, secondFilteredPage.data.requests[0].id);
+      const combined = await send("?bloodGroup=A%2B&districtId=1");
+      assert.equal(combined.data.pagination.total, 1);
+      assert.equal(combined.data.requests[0].recipientName, filteredFixtures[0].recipientName);
+      assert.equal((await send("?districtId=2")).data.pagination.total, 1);
+      for (const query of ["?districtId=999999", "?bloodGroup=unknown", "?status=done"]) {
+        assert.equal((await send(query)).status, 400);
+      }
+
       const editProfile = (user, body, path = "/me") => fetch(origin + "/api/users" + path, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...(user ? { Authorization: "Bearer " + user.token } : {}) },

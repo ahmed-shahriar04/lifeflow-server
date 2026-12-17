@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { bloodGroupSchema, donationStatusSchema, objectIdSchema } from "../../utils/validation.js";
 import { paginationSchema } from "../../utils/pagination.js";
-import { isValidLocation } from "../locations/locations.js";
+import { getDistrict, isValidLocation } from "../locations/locations.js";
 
 const locationId = z.string().regex(/^[1-9]\d{0,5}$/);
 const text = (min, max) => z.string().trim().min(min).max(max);
@@ -21,5 +21,9 @@ export const donationInput = z.strictObject({
 });
 
 export const donationParams = z.strictObject({ id: objectIdSchema });
+export const publicDonationFilters = paginationSchema.extend({
+  bloodGroup: bloodGroupSchema.optional(),
+  districtId: locationId.refine((id) => Boolean(getDistrict(id))).optional(),
+});
 export const donationFilters = paginationSchema.extend({ status: donationStatusSchema.optional() });
 export const statusChange = z.strictObject({ status: z.enum(["done", "canceled"]) });

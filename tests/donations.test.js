@@ -8,6 +8,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { handleError } from "../src/middleware/errors.js";
 import { createDonationRouter } from "../src/modules/donations/routes.js";
 import { donationInput } from "../src/modules/donations/validation.js";
+import { createUsersRouter } from "../src/modules/users/routes.js";
 
 const sample = {
   recipientName: "Fixture Recipient", recipientDistrict: "1", recipientUpazila: "1",
@@ -26,7 +27,7 @@ test("donation validation rejects cross-district upazilas, invalid calendar valu
 
 const testUri = process.env.LIFEFLOW_TEST_MONGODB_URI;
 
-test("MongoDB donation workflow, concurrency, projections and account restrictions",
+test("MongoDB donation workflow, donor overview and profile authorization",
   { skip: !testUri, timeout: 20_000 }, async () => {
     const uri = new URL(testUri);
     assert.equal(uri.protocol, "mongodb:");
@@ -45,13 +46,14 @@ test("MongoDB donation workflow, concurrency, projections and account restrictio
       await once(server, "listening");
       const origin = "http://127.0.0.1:" + server.address().port;
       app.use("/api/donation-requests", createDonationRouter(origin, () => db));
+      app.use("/api/users", createUsersRouter(origin, () => db));
       app.use(handleError);
 
       async function account(name, role = "donor", status = "active", complete = true) {
         const _id = new ObjectId();
         const sessionId = new ObjectId();
         await db.collection("user").insertOne({
-          _id, name, email: name + "@example.test", role, status,
+          _id, name, email: name + "@example.test", role, status, updatedAt: new Date(),
           image: complete ? "https://i.ibb.co/test.webp" : null, district: "1", upazila: "1", bloodGroup: "O+",
         });
         await db.collection("session").insertOne({ _id: sessionId, userId: _id, expiresAt: new Date(Date.now() + 60000) });
@@ -150,9 +152,49 @@ test("MongoDB donation workflow, concurrency, projections and account restrictio
       assert.equal((await send(extraPath + "/status", { user: owner, method: "PATCH", body: { status: "canceled" } })).status, 204);
       assert.equal((await send("/mine?status=canceled&limit=1&page=1", { user: owner })).data.requests[0].status, "canceled");
       assert.equal((await send("/mine?limit=1&page=2", { user: owner })).data.pagination.totalPages, 2);
+      const totals = await send("/mine/statistics", { user: owner });
+      assert.equal(totals.status, 200);
+      assert.deepEqual(totals.data.counts, { pending: 0, inprogress: 0, done: 1, canceled: 1 });
+      assert.equal(totals.data.total, 2);
+      assert.equal((await send("/mine/statistics", { user: volunteer })).status, 403);
+      assert.equal((await send("/mine/statistics", { user: other })).data.total, 0);
       assert.equal((await send(extraPath, { user: admin, method: "DELETE" })).status, 204);
       assert.equal((await send(path, { user: owner, method: "DELETE" })).status, 204);
       assert.equal(await db.collection("donationRequests").countDocuments(), 0);
+      for (const number of [1, 2, 3, 4]) {
+        await create(owner, { ...sample, recipientName: "Recent " + number });
+      }
+      await create(other);
+      const overview = await send("/mine/statistics", { user: owner });
+      assert.equal(overview.data.total, 4);
+      assert.deepEqual(overview.data.requests.map(({ recipientName }) => recipientName), ["Recent 4", "Recent 3", "Recent 2"]);
+
+      const editProfile = (user, body, path = "/me") => fetch(origin + "/api/users" + path, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...(user ? { Authorization: "Bearer " + user.token } : {}) },
+        body: JSON.stringify(body),
+      });
+      const changes = { name: "Updated Donor", bloodGroup: "A+", district: "1", upazila: "1" };
+      assert.equal((await editProfile(null, changes)).status, 401);
+      assert.equal((await editProfile(blocked, changes)).status, 403);
+      assert.equal((await editProfile(incomplete, changes)).status, 403);
+      assert.equal((await editProfile(owner, changes, "/" + other._id)).status, 404);
+      assert.equal((await editProfile(owner, { ...changes, email: "changed@example.test" })).status, 400);
+      assert.equal((await editProfile(owner, { ...changes, role: "admin", status: "blocked", image: "https://i.ibb.co/unknown.webp" })).status, 400);
+      assert.equal((await editProfile(owner, { ...changes, district: "2" })).status, 400);
+      assert.equal((await editProfile(owner, { ...changes, avatar: { type: "image/png", data: "YWJjZA==" } })).status, 400);
+      const original = await db.collection("user").findOne({ _id: owner._id });
+      assert.equal(original.name, "owner");
+      assert.equal(original.image, "https://i.ibb.co/test.webp");
+      const saved = await editProfile(owner, changes);
+      assert.equal(saved.status, 200);
+      const profile = await saved.json();
+      assert.equal(profile.name, changes.name);
+      assert.equal(profile.email, owner.email);
+      assert.equal(profile.role, "donor");
+      assert.equal(profile.status, "active");
+      assert.equal(profile.image, original.image);
+      assert.equal((await db.collection("user").findOne({ _id: other._id })).name, "other");
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       try {

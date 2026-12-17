@@ -3,6 +3,7 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { handleError, notFound } from "./middleware/errors.js";
+import { createChatRouter } from "./modules/ai/routes.js";
 import { createAvatarRouter } from "./modules/avatars/routes.js";
 import { createDonationRouter } from "./modules/donations/routes.js";
 import { createDashboardRouter } from "./modules/dashboard/routes.js";
@@ -31,6 +32,7 @@ export function createApp({ clientOrigins, authOrigin }) {
   }));
   app.use("/api/users", createUsersRouter(authOrigin));
   app.use(express.json({ limit: "100kb" }));
+  app.use("/api/ai", createChatRouter());
   app.use("/api", healthRouter);
   app.use("/api/locations", locationRouter);
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));

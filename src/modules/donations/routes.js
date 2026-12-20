@@ -67,7 +67,11 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
     if (!isDemoDatabase(db)) filter.demo = { $ne: true };
     if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
     if (query.districtId) filter.recipientDistrict = query.districtId;
-    if (query.date) filter.donationDate = query.date;
+    if (query.date) {
+      const start = new Date(query.date + "T00:00:00Z");
+      const end = new Date(start.getTime() + 86_400_000);
+      filter.$or = [{ donationDate: query.date }, { donationDate: { $gte: start, $lt: end } }];
+    }
     const data = await list(db.collection(collections.donationRequests), filter, query, publicFields);
     noStore(res).json({ requests: data.rows.map(presentPublic), pagination: data.pagination });
   });

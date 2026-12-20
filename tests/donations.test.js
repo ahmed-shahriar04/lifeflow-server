@@ -117,7 +117,13 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.deepEqual(Object.keys(feed.data.requests[0]).sort(), [
         "bloodGroup", "district", "donationDate", "donationTime", "id", "recipientName", "status", "upazila",
       ]);
+      const date = new Date(sample.donationDate + "T00:00:00Z");
+      await db.collection("donationRequests").updateOne({ _id: stored._id }, { $set: { donationDate: date } });
+      const imported = (await send("?date=" + sample.donationDate)).data;
+      assert.equal(imported.pagination.total, 1);
+      assert.equal(imported.requests[0].donationDate, sample.donationDate);
       const details = (await send(path, { user: donor })).data;
+      assert.equal(details.donationDate, sample.donationDate);
       assert.equal(details.requester.email, owner.email);
       assert.equal(details.fullAddress, sample.fullAddress);
       assert.equal(details.requestMessage, sample.requestMessage);

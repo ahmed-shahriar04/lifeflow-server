@@ -13,7 +13,9 @@ export const privateFields = {
 export function presentPublic(row) {
   const { _id, recipientName, recipientDistrict, recipientUpazila, bloodGroup, donationDate, donationTime, status, demo } = row;
   return {
-    id: _id.toHexString(), recipientName, bloodGroup, donationDate, donationTime, status, ...(demo === true ? { demo: true } : {}),
+    id: _id.toHexString(), recipientName, bloodGroup,
+    donationDate: donationDate instanceof Date ? donationDate.toISOString().slice(0, 10) : donationDate,
+    donationTime, status, ...(demo === true ? { demo: true } : {}),
     district: getDistrict(recipientDistrict)?.name ?? "",
     upazila: getUpazilas(recipientDistrict).find(({ id }) => id === recipientUpazila)?.name ?? "",
   };

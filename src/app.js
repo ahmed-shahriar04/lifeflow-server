@@ -12,6 +12,7 @@ import { createFundingRouter, createStripeWebhook } from "./modules/funding/rout
 import { stripeConfiguration } from "./modules/funding/stripe.js";
 import locationRouter from "./modules/locations/routes.js";
 import { createPublicRouter } from "./modules/public/routes.js";
+import { createVolunteerRouter } from "./modules/volunteers/routes.js";
 import { createUsersRouter } from "./modules/users/routes.js";
 import { createHealthRouter } from "./routes/health.js";
 import ApiError from "./utils/ApiError.js";
@@ -41,7 +42,7 @@ export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustPro
   if (prepareDatabase) {
     app.use([
       "/api/users", "/api/donation-requests", "/api/dashboard", "/api/donors",
-      "/api/fundings", "/api/public/statistics", "/api/contact",
+      "/api/fundings", "/api/volunteer-applications", "/api/public/statistics", "/api/contact",
     ], async (_req, _res, next) => {
       await initializeDatabase();
       next();
@@ -53,6 +54,7 @@ export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustPro
   app.use("/api/locations", locationRouter);
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
   app.use("/api/donation-requests", createDonationRouter(authOrigin));
+  app.use("/api/volunteer-applications", createVolunteerRouter(authOrigin));
   app.use("/api/dashboard", createDashboardRouter(authOrigin));
   app.use("/api/donors", createDonorRouter());
   app.use("/api/fundings", createFundingRouter(authOrigin, undefined, stripe));

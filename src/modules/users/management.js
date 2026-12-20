@@ -3,6 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
+import { promoteUser } from "../volunteers/review.js";
 import ApiError from "../../utils/ApiError.js";
 import { objectIdSchema, userStatusSchema } from "../../utils/validation.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
@@ -78,13 +79,14 @@ export function registerUserManagement(router, authenticate, database) {
       const users = db.collection("user");
       const actor = res.locals.user;
       const _id = new ObjectId(res.locals.input.params.id);
+      if (field === "role") {
+        const updated = await promoteUser(db, actor._id, _id, res.locals.input.body.role, projection);
+        return res.set("Cache-Control", "no-store").json(present(updated, actor));
+      }
       const target = await users.findOne({ _id }, { ...timeout, projection: { ...projection, updatedAt: 1 } });
       if (!target) throw new ApiError(404, "User not found.");
       const next = res.locals.input.body[field];
       if (target[field] === next) conflict();
-      if (field === "role" && !(target.role === "donor" || (target.role === "volunteer" && next === "admin"))) {
-        conflict();
-      }
       if (field === "status" && !["active", "blocked"].includes(target.status)) conflict();
 
       const filter = { _id, role: target.role, status: target.status, updatedAt: target.updatedAt };

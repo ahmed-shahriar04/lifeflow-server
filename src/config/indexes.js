@@ -1,6 +1,7 @@
 export const collections = Object.freeze({
   donationRequests: "donationRequests",
   fundings: "fundings",
+  volunteerApplications: "volunteerApplications",
 });
 
 export async function initializeIndexes(database) {
@@ -16,6 +17,13 @@ export async function initializeIndexes(database) {
     { name: "requester_created", key: { requesterId: 1, createdAt: -1 } },
     { name: "status_created", key: { status: 1, createdAt: -1 } },
     { name: "created", key: { createdAt: -1 } },
+  ], { timeoutMS: 15_000 });
+
+  await database.collection(collections.volunteerApplications).createIndexes([
+    { name: "one_pending_per_user", key: { userId: 1 }, unique: true, partialFilterExpression: { status: "pending" } },
+    { name: "applicant_history", key: { userId: 1, createdAt: -1, _id: -1 } },
+    { name: "status_created", key: { status: 1, createdAt: -1, _id: -1 } },
+    { name: "created", key: { createdAt: -1, _id: -1 } },
   ], { timeoutMS: 15_000 });
 
   await database.collection(collections.fundings).createIndexes([

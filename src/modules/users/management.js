@@ -7,15 +7,15 @@ import ApiError from "../../utils/ApiError.js";
 import { objectIdSchema, userStatusSchema } from "../../utils/validation.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
 
-const filters = paginationSchema.extend({ status: userStatusSchema.optional() });
+const filters = paginationSchema.extend({ status: userStatusSchema.optional(), search: z.string().trim().min(1).max(80).optional() });
 const params = z.strictObject({ id: objectIdSchema });
 const statusInput = z.strictObject({ status: userStatusSchema });
 const roleInput = z.strictObject({ role: z.enum(["volunteer", "admin"]) });
-const projection = { name: 1, email: 1, image: 1, role: 1, status: 1 };
+const projection = { name: 1, email: 1, image: 1, bloodGroup: 1, createdAt: 1, role: 1, status: 1 };
 const timeout = { timeoutMS: 2500 };
 
-function present({ _id, name, email, image, role, status }, actor) {
-  return { id: _id.toHexString(), name, email, image, role, status, isSelf: _id.equals(actor._id) };
+function present({ _id, name, email, image, role, status, bloodGroup, createdAt }, actor) {
+  return { id: _id.toHexString(), name, email, image, role, status, bloodGroup: bloodGroup ?? null, createdAt: createdAt?.toISOString() ?? null, isSelf: _id.equals(actor._id) };
 }
 
 function conflict() {
@@ -55,6 +55,10 @@ export function registerUserManagement(router, authenticate, database) {
   router.get("/", ...admins, validate({ query: filters }), async (_req, res) => {
     const query = res.locals.input.query;
     const filter = query.status ? { status: query.status } : {};
+    if (query.search) {
+      const literal = new RegExp(RegExp.escape(query.search), "i");
+      filter.$or = [{ name: literal }, { email: literal }];
+    }
     const users = database().collection("user");
     const { skip, limit } = getPagination(query);
     const [rows, total] = await Promise.all([

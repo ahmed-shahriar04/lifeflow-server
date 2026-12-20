@@ -20,9 +20,13 @@ export function createDashboardRouter(authOrigin, database = getDatabase) {
       const { points, start, end } = trendWindow(period);
       const db = database();
       const requests = db.collection(collections.donationRequests);
-      const [totalDonors, groups, trend, totals] = await Promise.all([
+      const [totalDonors, demoDonors, groups, trend, totals] = await Promise.all([
         db.collection("user").countDocuments({ role: "donor" }, options),
-        requests.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }], options).toArray(),
+        db.collection("user").countDocuments({ role: "donor", demo: true }, options),
+        requests.aggregate([{ $group: {
+          _id: "$status", count: { $sum: 1 },
+          demo: { $sum: { $cond: [{ $eq: ["$demo", true] }, 1, 0] } },
+        } }], options).toArray(),
         requests.aggregate([
           { $match: { createdAt: { $gte: start, $lt: end } } },
           { $group: {
@@ -40,7 +44,8 @@ export function createDashboardRouter(authOrigin, database = getDatabase) {
       const countsByDate = new Map(trend.map(({ _id, count }) => [_id, count]));
       res.set("Cache-Control", "no-store").json({
         totalDonors, totalRequests: Object.values(counts).reduce((sum, count) => sum + count, 0),
-        counts, fundingAvailable: totals !== null, fundingTotals: totals ?? [],
+        counts, demoDonors, demoRequests: groups.reduce((sum, group) => sum + group.demo, 0),
+        fundingAvailable: totals !== null, fundingTotals: totals ?? [],
         trend: points.map(({ key }) => ({ date: key, count: countsByDate.get(key) ?? 0 })),
       });
     });

@@ -28,11 +28,12 @@ test("statistics exposes only the donor count and supported districts and reuses
     return { async countDocuments(query, options) {
       assert.equal(options.timeoutMS, 1500);
       if (name === "user") {
-        assert.deepEqual(query, { role: "donor" });
+        assert.deepEqual(query, { role: "donor", demo: { $ne: true } });
         reads++;
         return 2;
       }
       assert.equal(name, "donationRequests");
+      assert.deepEqual(query.demo, { $ne: true });
       assert(["pending", "done"].includes(query.status));
       return query.status === "pending" ? 3 : 1;
     } };

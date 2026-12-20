@@ -65,6 +65,7 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
     const filter = { status: "pending" };
     if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
     if (query.districtId) filter.recipientDistrict = query.districtId;
+    if (query.date) filter.donationDate = query.date;
     const data = await list(requests(), filter, query, publicFields);
     noStore(res).json({ requests: data.rows.map(presentPublic), pagination: data.pagination });
   });
@@ -72,8 +73,8 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
   async function managedList(res, filter) {
     const { query } = res.locals.input;
     if (query.status) filter.status = query.status;
-    const data = await list(requests(), filter, query, { ...publicFields, requesterId: 1, donorId: 1, updatedAt: 1 });
-    const people = await loadPeople(database(), data.rows.filter(({ status }) => status === "inprogress").map(({ donorId }) => donorId));
+    const data = await list(requests(), filter, query, { ...publicFields, requesterId: 1, donorId: 1, updatedAt: 1, hospitalName: 1 });
+    const people = await loadPeople(database(), data.rows.flatMap(({ requesterId, donorId, status }) => [requesterId, ["inprogress", "done"].includes(status) ? donorId : null]));
     noStore(res).json({
       requests: data.rows.map((row) => presentManaged(row, res.locals.user, people)),
       pagination: data.pagination,
@@ -115,6 +116,7 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
     const result = await requests().insertOne({
       ...res.locals.input.body, requesterId: res.locals.user._id, donorId: null,
       status: defaultDonationStatus, createdAt: now, updatedAt: now,
+      ...(res.locals.user.demo === true ? { demo: true } : {}),
     }, options);
     noStore(res).status(201).json({ id: result.insertedId.toHexString(), status: defaultDonationStatus });
   });
@@ -126,7 +128,7 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
         user.role !== "admin" && user.role !== "volunteer") {
       throw new ApiError(404, "Donation request not found.");
     }
-    const people = await loadPeople(database(), [row.requesterId, row.status === "inprogress" ? row.donorId : null]);
+    const people = await loadPeople(database(), [row.requesterId, ["inprogress", "done"].includes(row.status) ? row.donorId : null]);
     noStore(res).json(presentDetails(row, user, people));
   });
 

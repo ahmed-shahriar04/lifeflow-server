@@ -34,11 +34,15 @@ export function createDonorRouter(database = getDatabase) {
     };
     const filter = {
       ...exactFields,
-      name: { $type: "string", $regex: /\S/ }, image: { $type: "string", $regex: publicAvatar },
+      name: { $type: "string", $regex: /\S/ },
+      $or: [
+        { image: { $type: "string", $regex: publicAvatar }, $expr: { $eq: [{ $type: "$image" }, "string"] } },
+        { demo: true, $expr: { $eq: ["$demo", true] } },
+      ],
       // MongoDB equality also matches array elements. Only scalar consent and profile values qualify.
       $expr: { $and: [
         ...Object.entries(exactFields).map(([key, value]) => ({ $eq: ["$" + key, value] })),
-        { $eq: [{ $type: "$name" }, "string"] }, { $eq: [{ $type: "$image" }, "string"] },
+        { $eq: [{ $type: "$name" }, "string"] },
       ] },
     };
 
@@ -46,16 +50,17 @@ export function createDonorRouter(database = getDatabase) {
       const users = database().collection("user");
       const [rows, total] = await Promise.all([
         users.find(filter, {
-          ...options, skip, limit, sort: { name: 1, _id: 1 }, projection: { _id: 0, name: 1, image: 1 },
+          ...options, skip, limit, sort: { name: 1, _id: 1 }, projection: { _id: 0, name: 1, image: 1, demo: 1 },
         }).toArray(),
         users.countDocuments(filter, options),
       ]);
       const district = getDistrict(districtId).name;
       const upazila = getUpazilas(districtId).find(({ id }) => id === upazilaId).name;
       res.set("Cache-Control", "no-store").json({
-        donors: rows.map(({ name, image }) => ({
+        donors: rows.map(({ name, image, demo }) => ({
           name: name.replace(/\S+@\S+\.\S+/g, "").trim() || "Registered donor",
-          image: image.split(/[?#]/, 1)[0], bloodGroup, district, upazila,
+          image: typeof image === "string" && publicAvatar.test(image) ? image.split(/[?#]/, 1)[0] : null,
+          ...(demo === true ? { demo: true } : {}), bloodGroup, district, upazila,
         })),
         pagination: getPaginationMetadata({ page, limit }, total),
       });

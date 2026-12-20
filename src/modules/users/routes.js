@@ -69,7 +69,7 @@ export function createUsersRouter(authOrigin, database = getDatabase) {
         _id: user._id, role: user.role, status: "active", updatedAt: user.updatedAt,
       }, { $set: fields }, {
         returnDocument: "after", timeoutMS: 2000,
-        projection: { name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1, donorSearchVisible: 1 },
+        projection: { demo: 1, name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1, donorSearchVisible: 1 },
       });
       if (!updated) throw new ApiError(409, "Your profile changed. Reload before saving again.");
       res.set("Cache-Control", "no-store").json(presentProfile(updated));

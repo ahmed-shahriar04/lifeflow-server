@@ -8,7 +8,7 @@ import ApiError from "../utils/ApiError.js";
 import { objectIdSchema } from "../utils/validation.js";
 
 export function hasCompleteProfile(user) {
-  return typeof user.image === "string" && user.image.startsWith("https://") &&
+  return (user.demo === true || (typeof user.image === "string" && user.image.startsWith("https://"))) &&
     bloodGroups.includes(user.bloodGroup) && isValidLocation(user.district, user.upazila);
 }
 
@@ -54,7 +54,7 @@ export function createAuthentication(authOrigin, database = getDatabase) {
           _id: new ObjectId(payload.sid), userId, expiresAt: { $gt: new Date() },
         }, { projection: { _id: 1 }, timeoutMS: 2_000 }),
         db.collection("user").findOne({ _id: userId }, {
-          projection: { name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1, updatedAt: 1, donorSearchVisible: 1 },
+          projection: { demo: 1, name: 1, email: 1, image: 1, bloodGroup: 1, district: 1, upazila: 1, role: 1, status: 1, updatedAt: 1, donorSearchVisible: 1 },
           timeoutMS: 2_000,
         }),
       ]);

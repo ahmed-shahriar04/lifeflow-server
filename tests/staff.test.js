@@ -104,7 +104,7 @@ test("staff analytics, administrative transitions and concurrent lockout protect
     const page = await send("/users?limit=2&page=2", first);
     assert.equal(page.data.users.length, 2);
     assert.equal(page.data.pagination.total, 5);
-    assert.deepEqual(Object.keys(page.data.users[0]).sort(), ["email", "id", "image", "isSelf", "name", "role", "status"]);
+    assert.deepEqual(Object.keys(page.data.users[0]).sort(), ["bloodGroup", "createdAt", "email", "id", "image", "isSelf", "name", "role", "status"]);
 
     assert.equal((await status(first, first, "blocked")).status, 403);
     const concurrent = await Promise.all([status(first, second, "blocked"), status(second, first, "blocked")]);

@@ -2,7 +2,7 @@ import { getDistrict, getUpazilas } from "../locations/locations.js";
 
 export const publicFields = {
   recipientName: 1, recipientDistrict: 1, recipientUpazila: 1, bloodGroup: 1,
-  donationDate: 1, donationTime: 1, status: 1,
+  donationDate: 1, donationTime: 1, status: 1, demo: 1,
 };
 
 export const privateFields = {
@@ -11,9 +11,9 @@ export const privateFields = {
 };
 
 export function presentPublic(row) {
-  const { _id, recipientName, recipientDistrict, recipientUpazila, bloodGroup, donationDate, donationTime, status } = row;
+  const { _id, recipientName, recipientDistrict, recipientUpazila, bloodGroup, donationDate, donationTime, status, demo } = row;
   return {
-    id: _id.toHexString(), recipientName, bloodGroup, donationDate, donationTime, status,
+    id: _id.toHexString(), recipientName, bloodGroup, donationDate, donationTime, status, ...(demo === true ? { demo: true } : {}),
     district: getDistrict(recipientDistrict)?.name ?? "",
     upazila: getUpazilas(recipientDistrict).find(({ id }) => id === recipientUpazila)?.name ?? "",
   };
@@ -30,7 +30,7 @@ export function permissions(row, user) {
   return {
     edit,
     remove: edit,
-    confirm: row.status === "pending" && !row.donorId && !owner,
+    confirm: row.status === "pending" && !row.donorId && !owner && (row.demo === true) === (user.demo === true),
     changeStatus: row.status === "inprogress" && (manage || owner),
   };
 }
@@ -48,7 +48,9 @@ export function presentManaged(row, user, people) {
   return {
     ...presentPublic(row),
     updatedAt: row.updatedAt.toISOString(),
-    donor: row.status === "inprogress" ? people.get(row.donorId?.toHexString()) ?? null : null,
+    donor: ["inprogress", "done"].includes(row.status) ? people.get(row.donorId?.toHexString()) ?? null : null,
+    requester: people.get(row.requesterId?.toHexString()) ?? null,
+    hospitalName: row.hospitalName,
     actions: permissions(row, user),
   };
 }

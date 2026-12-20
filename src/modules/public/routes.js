@@ -25,7 +25,7 @@ export function createPublicRouter(clientOrigins, database = getDatabase) {
   router.get("/public/statistics", async (_req, res) => {
     if (Date.now() >= validUntil) {
       pending ??= Promise.resolve().then(() => database().collection("user")
-        .countDocuments({ role: "donor" }, { timeoutMS: 1500 }))
+        .countDocuments({ role: "donor", demo: { $ne: true } }, { timeoutMS: 1500 }))
         .then((registeredDonors) => {
           cached = { registeredDonors, supportedDistricts: districts.length };
           validUntil = Date.now() + 60_000;
@@ -41,8 +41,8 @@ export function createPublicRouter(clientOrigins, database = getDatabase) {
     try {
       const requests = database().collection(collections.donationRequests);
       const [pendingRequests, completedDonations] = await Promise.all([
-        requests.countDocuments({ status: "pending" }, { timeoutMS: 1500 }),
-        requests.countDocuments({ status: "done" }, { timeoutMS: 1500 }),
+        requests.countDocuments({ status: "pending", demo: { $ne: true } }, { timeoutMS: 1500 }),
+        requests.countDocuments({ status: "done", demo: { $ne: true } }, { timeoutMS: 1500 }),
       ]);
       res.set("Cache-Control", "no-store").json({ ...cached, pendingRequests, completedDonations });
     } catch {

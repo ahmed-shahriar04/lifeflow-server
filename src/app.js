@@ -38,6 +38,13 @@ export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustPro
     legacyHeaders: false,
     message: { message: "Too many requests. Try again later." },
   }));
+  app.get("/", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({
+      service: "LifeFlow API",
+      health: "/api/health",
+      readiness: "/api/health/ready",
+    });
+  });
   app.use("/api", createHealthRouter(prepareDatabase));
   if (prepareDatabase) {
     app.use([

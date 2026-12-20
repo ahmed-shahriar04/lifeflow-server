@@ -22,6 +22,11 @@ const makeApp = () => createApp(readEnv({ NODE_ENV: "test" }));
 
 test("liveness returns 200 and unconfigured database readiness returns 503", async () => {
   await withServer(makeApp(), async (url) => {
+    const root = await fetch(url + "/");
+    assert.equal(root.status, 200);
+    assert.deepEqual(await root.json(), {
+      service: "LifeFlow API", health: "/api/health", readiness: "/api/health/ready",
+    });
     const live = await fetch(url + "/api/health");
     assert.equal(live.status, 200);
     assert.deepEqual(await live.json(), { status: "ok" });

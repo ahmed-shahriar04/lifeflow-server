@@ -75,6 +75,7 @@ test("MongoDB donor search publishes exact, opted-in profiles only, with fresh u
       await add(9, { upazila: "2" });
       await add(10, { district: "2", upazila: "7" });
       await add(11, { donorSearchVisible: [true] });
+      await add(13, { demo: true });
       const legacy = await add(12);
       await users.updateOne({ _id: legacy._id }, { $unset: { donorSearchVisible: "" } });
 

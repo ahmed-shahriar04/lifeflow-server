@@ -40,6 +40,10 @@ export function connectDatabase({ mongoUri, databaseName }) {
   return connection;
 }
 
+export function isDemoDatabase(database) {
+  return /^lifeflow_demo(?:_[a-z0-9]+)*$/.test(database.databaseName ?? "");
+}
+
 export function getDatabase() {
   if (!database) throw new Error("Database is unavailable.");
   return database;

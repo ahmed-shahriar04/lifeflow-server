@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { getDatabase } from "../../config/database.js";
+import { getDatabase, isDemoDatabase } from "../../config/database.js";
 import { validate } from "../../middleware/validate.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
 import { bloodGroupSchema } from "../../utils/validation.js";
@@ -32,13 +32,13 @@ export function createDonorRouter(database = getDatabase) {
       role: "donor", status: "active", donorSearchVisible: true,
       bloodGroup, district: districtId, upazila: upazilaId,
     };
+    const profileImage = {
+      image: { $type: "string", $regex: publicAvatar },
+      $expr: { $eq: [{ $type: "$image" }, "string"] },
+    };
     const filter = {
       ...exactFields,
       name: { $type: "string", $regex: /\S/ },
-      $or: [
-        { image: { $type: "string", $regex: publicAvatar }, $expr: { $eq: [{ $type: "$image" }, "string"] } },
-        { demo: true, $expr: { $eq: ["$demo", true] } },
-      ],
       // MongoDB equality also matches array elements. Only scalar consent and profile values qualify.
       $expr: { $and: [
         ...Object.entries(exactFields).map(([key, value]) => ({ $eq: ["$" + key, value] })),
@@ -47,7 +47,12 @@ export function createDonorRouter(database = getDatabase) {
     };
 
     try {
-      const users = database().collection("user");
+      const db = database();
+      filter.$or = isDemoDatabase(db)
+        ? [profileImage, { demo: true, $expr: { $eq: ["$demo", true] } }]
+        : [profileImage];
+      if (!isDemoDatabase(db)) filter.demo = { $ne: true };
+      const users = db.collection("user");
       const [rows, total] = await Promise.all([
         users.find(filter, {
           ...options, skip, limit, sort: { name: 1, _id: 1 }, projection: { _id: 0, name: 1, image: 1, demo: 1 },

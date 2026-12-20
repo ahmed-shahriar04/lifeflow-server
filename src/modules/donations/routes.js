@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { getDatabase } from "../../config/database.js";
+import { getDatabase, isDemoDatabase } from "../../config/database.js";
 import { collections } from "../../config/indexes.js";
 import { defaultDonationStatus, donationStatuses } from "../../constants/statuses.js";
 import { createAuthentication, requireActive, requireCompleteProfile, requireRoles } from "../../middleware/auth.js";
@@ -62,11 +62,13 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
 
   router.get("/", validate({ query: publicDonationFilters }), async (_req, res) => {
     const query = res.locals.input.query;
+    const db = database();
     const filter = { status: "pending" };
+    if (!isDemoDatabase(db)) filter.demo = { $ne: true };
     if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
     if (query.districtId) filter.recipientDistrict = query.districtId;
     if (query.date) filter.donationDate = query.date;
-    const data = await list(requests(), filter, query, publicFields);
+    const data = await list(db.collection(collections.donationRequests), filter, query, publicFields);
     noStore(res).json({ requests: data.rows.map(presentPublic), pagination: data.pagination });
   });
 

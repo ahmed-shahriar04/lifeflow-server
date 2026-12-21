@@ -113,6 +113,10 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       const feed = await send();
       assert.equal(feed.data.pagination.total, 1);
       assert.equal(feed.data.requests[0].id, created.data.id);
+      const evaluation = await send("?view=evaluation");
+      assert.equal(evaluation.data.pagination.total, 1);
+      assert.equal(evaluation.data.requests[0].id, demo.insertedId.toHexString());
+      assert.equal(evaluation.data.requests[0].demo, true);
       await db.collection("donationRequests").deleteOne({ _id: demo.insertedId });
       assert.deepEqual(Object.keys(feed.data.requests[0]).sort(), [
         "bloodGroup", "district", "donationDate", "donationTime", "id", "recipientName", "status", "upazila",

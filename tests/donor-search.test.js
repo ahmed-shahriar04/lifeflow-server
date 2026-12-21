@@ -86,6 +86,11 @@ test("MongoDB donor search publishes exact, opted-in profiles only, with fresh u
         }));
       }
       const listing = await fetch(origin + "/donors/search?limit=2");
+      const evaluation = await fetch(origin + "/donors/search?view=evaluation");
+      assert.equal(evaluation.status, 200);
+      const evaluatedDonors = await evaluation.json();
+      assert.equal(evaluatedDonors.pagination.total, 1);
+      assert.equal(evaluatedDonors.donors[0].demo, true);
       assert.equal(listing.status, 200);
       const all = await listing.json();
       assert.equal(all.pagination.total, 4);

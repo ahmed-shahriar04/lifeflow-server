@@ -13,6 +13,7 @@ const fixtureLocationPairs = districts.flatMap((district) =>
   getUpazilas(district.id).map((upazila) => district.name + ":" + upazila.name));
 const locationId = z.string().regex(/^[1-9]\d{0,5}$/);
 const searchQuery = paginationSchema.extend({
+  view: z.literal("evaluation").optional(),
   bloodGroup: bloodGroupSchema.optional(),
   districtId: locationId.optional(),
   upazilaId: locationId.optional(),
@@ -33,7 +34,9 @@ export function createDonorRouter(database = getDatabase, includeFixtures = fals
   });
 
   router.get("/search", searchLimit, validate({ query: searchQuery }), async (_req, res) => {
-    const { bloodGroup, districtId, upazilaId, page, limit } = res.locals.input.query;
+    const { bloodGroup, districtId, upazilaId, page, limit, view } = res.locals.input.query;
+    const evaluation = view === "evaluation";
+    const allowFixtureNames = includeFixtures || evaluation;
     const { skip } = getPagination({ page, limit });
     const exactFields = {
       role: "donor", status: "active", donorSearchVisible: true,
@@ -48,7 +51,7 @@ export function createDonorRouter(database = getDatabase, includeFixtures = fals
       ? [getDistrict(districtId).name + ":" + getUpazilas(districtId).find(({ id }) => id === upazilaId).name]
       : fixtureLocationPairs;
     const canonicalLocation = selectedPair ? { $eq: [locationPair, selectedPair] } : publicLocations;
-    const locationFilter = includeFixtures ? { $or: [
+    const locationFilter = allowFixtureNames ? { $or: [
       canonicalLocation, { $and: [{ $eq: ["$demo", true] }, { $in: [locationPair, fixturePairs] }] },
     ] } : canonicalLocation;
     const filter = {
@@ -66,11 +69,12 @@ export function createDonorRouter(database = getDatabase, includeFixtures = fals
 
     try {
       const db = database();
-      const showFixtures = includeFixtures || isDemoDatabase(db);
+      const showFixtures = evaluation || includeFixtures || isDemoDatabase(db);
       filter.$or = showFixtures
         ? [profileImage, { demo: true, $expr: { $eq: ["$demo", true] } }]
         : [profileImage];
-      if (!showFixtures) filter.demo = { $ne: true };
+      if (evaluation) filter.demo = true;
+      else if (!showFixtures) filter.demo = { $ne: true };
       const users = db.collection("user");
       const [rows, total] = await Promise.all([
         users.find(filter, {
@@ -83,7 +87,7 @@ export function createDonorRouter(database = getDatabase, includeFixtures = fals
           name: name.replace(/\S+@\S+\.\S+/g, "").trim() || "Registered donor",
           image: typeof image === "string" && publicAvatar.test(image) ? image.split(/[?#]/, 1)[0] : null,
           ...(demo === true ? { demo: true } : {}), bloodGroup,
-          ...getLocationNames(district, upazila, includeFixtures && demo === true),
+          ...getLocationNames(district, upazila, allowFixtureNames && demo === true),
         })),
         pagination: getPaginationMetadata({ page, limit }, total),
       });

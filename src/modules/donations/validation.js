@@ -22,6 +22,7 @@ export const donationInput = z.strictObject({
 
 export const donationParams = z.strictObject({ id: objectIdSchema });
 export const publicDonationFilters = paginationSchema.extend({
+  view: z.literal("evaluation").optional(),
   bloodGroup: bloodGroupSchema.optional(),
   date: z.iso.date().optional(),
   districtId: locationId.refine((id) => Boolean(getDistrict(id))).optional(),

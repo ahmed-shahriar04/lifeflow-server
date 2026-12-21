@@ -65,10 +65,12 @@ export function createDonationRouter(authOrigin, database = getDatabase, include
     const query = res.locals.input.query;
     const db = database();
     const filter = { status: "pending" };
-    if (!includeFixtures && !isDemoDatabase(db)) filter.demo = { $ne: true };
+    const evaluation = query.view === "evaluation";
+    if (evaluation) filter.demo = true;
+    else if (!includeFixtures && !isDemoDatabase(db)) filter.demo = { $ne: true };
     if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
     if (query.districtId) {
-      const district = includeFixtures && getDistrict(query.districtId);
+      const district = (includeFixtures || evaluation) && getDistrict(query.districtId);
       if (district) filter.$and = [{ $or: [
         { recipientDistrict: query.districtId }, { recipientDistrict: district.name, demo: true },
         { district: district.name, recipientDistrict: { $exists: false }, demo: true },

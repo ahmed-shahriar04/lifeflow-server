@@ -76,6 +76,7 @@ test("MongoDB donor search publishes exact, opted-in profiles only, with fresh u
       await add(10, { district: "2", upazila: "7" });
       await add(11, { donorSearchVisible: [true] });
       await add(13, { demo: true });
+      await add(14, { upazila: "99999" });
       const legacy = await add(12);
       await users.updateOne({ _id: legacy._id }, { $unset: { donorSearchVisible: "" } });
 
@@ -84,6 +85,13 @@ test("MongoDB donor search publishes exact, opted-in profiles only, with fresh u
           bloodGroup: "A+", districtId: "1", upazilaId: "1", limit: "1", ...filters,
         }));
       }
+      const listing = await fetch(origin + "/donors/search?limit=2");
+      assert.equal(listing.status, 200);
+      const all = await listing.json();
+      assert.equal(all.pagination.total, 4);
+      assert.equal(all.donors.length, 2);
+      assert.deepEqual(Object.keys(all.donors[0]).sort(), ["bloodGroup", "district", "image", "name", "upazila"]);
+      assert.equal((await fetch(origin + "/donors/search?bloodGroup=A%2B")).status, 400);
       const r1 = await search();
       const r2 = await search({ page: "2" });
       assert.equal(r1.headers.get("cache-control"), "no-store");

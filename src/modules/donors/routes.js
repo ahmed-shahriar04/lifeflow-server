@@ -6,14 +6,18 @@ import { validate } from "../../middleware/validate.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
 import { bloodGroupSchema } from "../../utils/validation.js";
 import ApiError from "../../utils/ApiError.js";
-import { getDistrict, getUpazilas, isValidLocation } from "../locations/locations.js";
+import { districts, getDistrict, getUpazilas, isValidLocation } from "../locations/locations.js";
 
+const locationPairs = districts.flatMap(({ id }) => getUpazilas(id).map((upazila) => id + ":" + upazila.id));
 const locationId = z.string().regex(/^[1-9]\d{0,5}$/);
 const searchQuery = paginationSchema.extend({
-  bloodGroup: bloodGroupSchema,
-  districtId: locationId,
-  upazilaId: locationId,
-}).refine(({ districtId, upazilaId }) => isValidLocation(districtId, upazilaId));
+  bloodGroup: bloodGroupSchema.optional(),
+  districtId: locationId.optional(),
+  upazilaId: locationId.optional(),
+}).refine(({ bloodGroup, districtId, upazilaId }) =>
+  (!bloodGroup && !districtId && !upazilaId) || Boolean(bloodGroup && isValidLocation(districtId, upazilaId)));
+const fieldString = (field) => ({ $convert: { input: "$" + field, to: "string", onNull: "", onError: "" } });
+const publicLocations = { $in: [{ $concat: [fieldString("district"), ":", fieldString("upazila")] }, locationPairs] };
 
 const publicAvatar = /^https:\/\/(?:i\.ibb\.co|lh3\.googleusercontent\.com)\/[^\s\\]+$/;
 const options = { timeoutMS: 2500 };
@@ -30,7 +34,7 @@ export function createDonorRouter(database = getDatabase) {
     const { skip } = getPagination({ page, limit });
     const exactFields = {
       role: "donor", status: "active", donorSearchVisible: true,
-      bloodGroup, district: districtId, upazila: upazilaId,
+      ...(bloodGroup ? { bloodGroup, district: districtId, upazila: upazilaId } : {}),
     };
     const profileImage = {
       image: { $type: "string", $regex: publicAvatar },
@@ -38,11 +42,13 @@ export function createDonorRouter(database = getDatabase) {
     };
     const filter = {
       ...exactFields,
+      ...(!bloodGroup && { bloodGroup: { $in: bloodGroupSchema.options } }),
       name: { $type: "string", $regex: /\S/ },
       // MongoDB equality also matches array elements. Only scalar consent and profile values qualify.
       $expr: { $and: [
         ...Object.entries(exactFields).map(([key, value]) => ({ $eq: ["$" + key, value] })),
         { $eq: [{ $type: "$name" }, "string"] },
+        ...(!bloodGroup ? [publicLocations, ...["bloodGroup", "district", "upazila"].map((field) => ({ $eq: [{ $type: "$" + field }, "string"] }))] : []),
       ] },
     };
 
@@ -55,17 +61,17 @@ export function createDonorRouter(database = getDatabase) {
       const users = db.collection("user");
       const [rows, total] = await Promise.all([
         users.find(filter, {
-          ...options, skip, limit, sort: { name: 1, _id: 1 }, projection: { _id: 0, name: 1, image: 1, demo: 1 },
+          ...options, skip, limit, sort: { name: 1, _id: 1 }, projection: { _id: 0, name: 1, image: 1, demo: 1, bloodGroup: 1, district: 1, upazila: 1 },
         }).toArray(),
         users.countDocuments(filter, options),
       ]);
-      const district = getDistrict(districtId).name;
-      const upazila = getUpazilas(districtId).find(({ id }) => id === upazilaId).name;
       res.set("Cache-Control", "no-store").json({
-        donors: rows.map(({ name, image, demo }) => ({
+        donors: rows.map(({ name, image, demo, bloodGroup, district, upazila }) => ({
           name: name.replace(/\S+@\S+\.\S+/g, "").trim() || "Registered donor",
           image: typeof image === "string" && publicAvatar.test(image) ? image.split(/[?#]/, 1)[0] : null,
-          ...(demo === true ? { demo: true } : {}), bloodGroup, district, upazila,
+          ...(demo === true ? { demo: true } : {}), bloodGroup,
+          district: getDistrict(district)?.name,
+          upazila: getUpazilas(district).find(({ id }) => id === upazila)?.name,
         })),
         pagination: getPaginationMetadata({ page, limit }, total),
       });

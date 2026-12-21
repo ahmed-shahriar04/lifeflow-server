@@ -1,3 +1,4 @@
+import { getDistrict } from "../locations/locations.js";
 import { Router } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -45,7 +46,7 @@ function conflict() {
   throw new ApiError(409, "This request changed. Reload it and try again.");
 }
 
-export function createDonationRouter(authOrigin, database = getDatabase) {
+export function createDonationRouter(authOrigin, database = getDatabase, includeFixtures = false) {
   const router = Router();
   const auth = [createAuthentication(authOrigin, database), requireActive, requireCompleteProfile];
   const management = requireRoles("admin", "volunteer");
@@ -64,9 +65,16 @@ export function createDonationRouter(authOrigin, database = getDatabase) {
     const query = res.locals.input.query;
     const db = database();
     const filter = { status: "pending" };
-    if (!isDemoDatabase(db)) filter.demo = { $ne: true };
+    if (!includeFixtures && !isDemoDatabase(db)) filter.demo = { $ne: true };
     if (query.bloodGroup) filter.bloodGroup = query.bloodGroup;
-    if (query.districtId) filter.recipientDistrict = query.districtId;
+    if (query.districtId) {
+      const district = includeFixtures && getDistrict(query.districtId);
+      if (district) filter.$and = [{ $or: [
+        { recipientDistrict: query.districtId }, { recipientDistrict: district.name, demo: true },
+        { district: district.name, recipientDistrict: { $exists: false }, demo: true },
+      ] }];
+      else filter.recipientDistrict = query.districtId;
+    }
     if (query.date) {
       const start = new Date(query.date + "T00:00:00Z");
       const end = new Date(start.getTime() + 86_400_000);

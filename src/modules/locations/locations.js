@@ -15,3 +15,12 @@ export function getUpazilas(districtId) {
 export function isValidLocation(districtId, upazilaId) {
   return upazilas.some(({ id, districtId: parentId }) => id === upazilaId && parentId === districtId);
 }
+
+
+export function getLocationNames(districtValue, upazilaValue, allowNames = false) {
+  const district = getDistrict(districtValue)
+    ?? (allowNames ? districts.find(({ name }) => name === districtValue) : undefined);
+  const upazila = district && getUpazilas(district.id).find(({ id, name }) =>
+    id === upazilaValue || (allowNames && name === upazilaValue));
+  return { district: district?.name, upazila: upazila?.name };
+}

@@ -60,12 +60,13 @@ async function start() {
 
   if (shuttingDown) return;
 
-  server = createServer(createApp(env));
+  const localPreview = process.env.NODE_ENV !== "production" && process.env.LIFEFLOW_LOCAL_LIST_PREVIEW === "true";
+  server = createServer(createApp({ ...env, includeFixtures: localPreview }));
   server.on("error", () => {
     console.error("HTTP server failed.");
     void shutdown(1);
   });
-  server.listen(env.port, () => {
+  server.listen(env.port, localPreview ? "127.0.0.1" : undefined, () => {
     console.log(env.mongoUri ? "API listening." : "API listening in database-unconfigured mode.");
   });
 }

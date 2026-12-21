@@ -10,6 +10,7 @@ import { fundingCollection, matchesCheckout, options, reconcileStripeEvent, veri
 import { checkoutInput, currency, provider, sessionIdSchema, stripeConfiguration } from "./stripe.js";
 
 const params = z.strictObject({ sessionId: sessionIdSchema });
+const historyQuery = paginationSchema.extend({ mode: z.enum(["live", "test"]).optional() });
 const oneHour = 60 * 60;
 const retryWindow = 25 * 60 * 1000;
 const safeStatus = ["pending", "paid", "failed", "expired", "refunded"];
@@ -18,12 +19,12 @@ function noStore(res) {
   return res.set("Cache-Control", "no-store");
 }
 
-async function findOrCreate(fundings, userId, requestId, amountMinor) {
+async function findOrCreate(fundings, userId, requestId, amountMinor, liveMode) {
   const query = { userId, checkoutKey: requestId };
   try {
     return await fundings.findOneAndUpdate(query, {
       $setOnInsert: {
-        ...query, amountMinor, currency, paymentProvider: provider, paymentReference: null,
+        ...query, amountMinor, currency, liveMode, paymentProvider: provider, paymentReference: null,
         paymentStatus: "pending", createdAt: new Date(), updatedAt: new Date(),
       },
     }, { ...options, upsert: true, returnDocument: "after" });
@@ -36,26 +37,33 @@ async function findOrCreate(fundings, userId, requestId, amountMinor) {
 export function createFundingRouter(authOrigin, database = getDatabase, config = stripeConfiguration()) {
   const router = Router();
   const auth = [createAuthentication(authOrigin, database), requireActive, requireCompleteProfile];
-  const available = Boolean(config.stripe && config.webhookSecret && config.bounds);
+  const live = config.live === true;
+  const available = Boolean(config.stripe && config.webhookSecret && config.bounds
+    && (!live || URL.parse(authOrigin)?.protocol === "https:"));
   const limitCheckout = rateLimit({
     windowMs: 60_000, limit: 8, standardHeaders: "draft-8", legacyHeaders: false,
     keyGenerator: (_req, res) => res.locals.user._id.toHexString(),
     message: { message: "Too many checkout attempts. Wait a minute and try again." },
   });
 
-  router.get("/", ...auth, validate({ query: paginationSchema }), async (_req, res) => {
+  router.get("/", ...auth, validate({ query: historyQuery }), async (_req, res) => {
     const db = database();
     const fundings = fundingCollection(db);
     const query = res.locals.input.query;
+    if (query.mode && !["admin", "volunteer"].includes(res.locals.user.role)) {
+      throw new ApiError(403, "Only staff can select a funding history mode.");
+    }
+    const historyLive = query.mode ? query.mode === "live" : live;
+    const verified = verifiedPayment(historyLive);
     const { skip, limit } = getPagination(query);
     const [rows, total, statistics] = await Promise.all([
-      fundings.find(verifiedPayment, {
+      fundings.find(verified, {
         ...options, sort: { paidAt: -1, _id: -1 }, skip, limit,
         projection: { _id: 0, userId: 1, amountMinor: 1, currency: 1, paidAt: 1 },
       }).toArray(),
-      fundings.countDocuments(verifiedPayment, options),
+      fundings.countDocuments(verified, options),
       fundings.aggregate([
-        { $match: { ...verifiedPayment, currency } },
+        { $match: { ...verified, currency } },
         { $group: { _id: "$userId", amountMinor: { $sum: "$amountMinor" }, contributions: { $sum: 1 } } },
         { $group: { _id: null, amountMinor: { $sum: "$amountMinor" },
           contributions: { $sum: "$contributions" }, contributors: { $sum: 1 } } },
@@ -68,25 +76,27 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
     const people = new Map(names.map(({ _id, name }) => [_id.toHexString(), name]));
     noStore(res).json({
       contributions: rows.map(({ userId, amountMinor, currency, paidAt }) => ({
-        contributorName: people.get(userId.toHexString())?.replace(/\S+@\S+\.\S+/g, "").trim() || "Contributor",
+        contributorName: people.get(userId?.toHexString?.())?.replace(/\S+@\S+\.\S+/g, "").trim() || "Contributor",
         amountMinor, currency, paidAt,
       })),
-      checkout: { available, currency, ...(config.bounds ?? {}) },
+      historyLive,
+      checkout: { available, live, currency, ...(config.bounds ?? {}) },
       pagination: getPaginationMetadata(query, total),
       statistics: { currency, ...(statistics ?? { amountMinor: 0, contributions: 0, contributors: 0 }) },
     });
   });
 
   router.post("/checkout", ...auth, limitCheckout, validate({ body: checkoutInput }), async (_req, res) => {
-    if (!available) throw new ApiError(503, "Stripe test checkout is unavailable.");
-    const { requestId, amount: amountMinor } = res.locals.input.body;
+    if (!available) throw new ApiError(503, "Stripe checkout is unavailable.");
+    const { requestId, amount: amountMinor, live: expectedLive = false } = res.locals.input.body;
+    if (expectedLive !== live) throw new ApiError(409, "Stripe payment mode changed. Reload the funding page.");
     const { minMinor, maxMinor } = config.bounds;
     if (amountMinor < minMinor || amountMinor > maxMinor) throw new ApiError(400, "The contribution is outside the allowed range.");
 
     const fundings = fundingCollection(database());
-    const record = await findOrCreate(fundings, res.locals.user._id, requestId, amountMinor);
+    const record = await findOrCreate(fundings, res.locals.user._id, requestId, amountMinor, live);
     if (!record) throw new ApiError(503, "Checkout could not be prepared. Retry the same contribution.");
-    if (record.amountMinor !== amountMinor || record.currency !== currency || record.paymentStatus !== "pending" ||
+    if ((record.liveMode === true) !== live || record.amountMinor !== amountMinor || record.currency !== currency || record.paymentStatus !== "pending" ||
         (!record.paymentReference && Date.now() - record.createdAt.getTime() >= retryWindow)) {
       throw new ApiError(409, "This checkout attempt cannot be reused. Start a new contribution.");
     }
@@ -102,7 +112,7 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
           client_reference_id: internalId,
           metadata: { lifeflow: "funding", fundingId: internalId },
           line_items: [{
-            quantity: 1, price_data: { currency, unit_amount: amountMinor, product_data: { name: "LifeFlow test contribution" } },
+            quantity: 1, price_data: { currency, unit_amount: amountMinor, product_data: { name: live ? "LifeFlow contribution" : "LifeFlow test contribution" } },
           }],
           expires_at: Math.floor(record.createdAt.getTime() / 1000) + oneHour,
           success_url: authOrigin + "/funding/success?session_id={CHECKOUT_SESSION_ID}",
@@ -110,7 +120,7 @@ export function createFundingRouter(authOrigin, database = getDatabase, config =
         }, { idempotencyKey: "lifeflow-funding-" + internalId });
     } catch (error) {
       if ([400, 401, 403].includes(error.statusCode)) {
-        throw new ApiError(503, "Stripe test checkout is unavailable.");
+        throw new ApiError(503, "Stripe checkout is unavailable.");
       }
       throw new ApiError(503, "Stripe checkout could not be reached. Retry the same contribution.");
     }
@@ -153,7 +163,7 @@ export function createStripeWebhook(database = getDatabase, config = stripeConfi
       throw new ApiError(400, "Stripe signature is missing or invalid.");
     }
     await prepareDatabase?.();
-    await reconcileStripeEvent(database(), event);
+    await reconcileStripeEvent(database(), event, config.live === true);
     noStore(res).json({ received: true });
   });
   return router;

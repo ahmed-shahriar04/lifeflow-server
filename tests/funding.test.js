@@ -10,6 +10,7 @@ import { initializeIndexes } from "../src/config/indexes.js";
 import { handleError } from "../src/middleware/errors.js";
 import { createDashboardRouter } from "../src/modules/dashboard/routes.js";
 import { createFundingRouter, createStripeWebhook } from "../src/modules/funding/routes.js";
+import { matchesCheckout, reconcileStripeEvent, verifiedPayment } from "../src/modules/funding/records.js";
 import { checkoutInput, stripeConfiguration } from "../src/modules/funding/stripe.js";
 
 test("checkout input uses exact minor units and disallows currency or payment overrides", () => {
@@ -25,6 +26,29 @@ test("checkout input uses exact minor units and disallows currency or payment ov
   }
   assert.equal(stripeConfiguration({ STRIPE_SECRET_KEY: "sk_" + "live_fixture" }).stripe, null);
   assert.equal(stripeConfiguration({ STRIPE_MIN_AMOUNT_MINOR: "500", STRIPE_MAX_AMOUNT_MINOR: "100" }).bounds, null);
+});
+
+test("Stripe live mode requires explicit opt-in and separates payment records", async () => {
+  const liveKey = "sk_" + "live_fixture";
+  const testKey = "sk_" + "test_fixture";
+  assert.equal(stripeConfiguration({ STRIPE_SECRET_KEY: liveKey }).stripe, null);
+  assert.equal(stripeConfiguration({ STRIPE_MODE: "live", STRIPE_SECRET_KEY: testKey }).stripe, null);
+  assert.ok(stripeConfiguration({ STRIPE_MODE: "live", STRIPE_SECRET_KEY: liveKey }).stripe);
+  assert.equal(verifiedPayment(true).paymentReference.test("cs_test_fixture"), false);
+  assert.equal(verifiedPayment(false).paymentReference.test("cs_live_fixture"), false);
+
+  const _id = new ObjectId();
+  const reference = _id.toHexString();
+  const record = { _id, liveMode: true, amountMinor: 500, currency: "usd" };
+  const session = {
+    id: "cs_live_fixture", object: "checkout.session", livemode: true, mode: "payment",
+    metadata: { lifeflow: "funding", fundingId: reference }, client_reference_id: reference,
+    amount_total: 500, currency: "usd",
+  };
+  assert.equal(matchesCheckout(session, record), true);
+  assert.equal(matchesCheckout({ ...session, id: "cs_test_fixture" }, record), false);
+  assert.equal(matchesCheckout(session, { ...record, liveMode: undefined }), false);
+  await assert.rejects(reconcileStripeEvent(null, { livemode: false }, true), /event mode does not match/);
 });
 
 const uri = process.env.LIFEFLOW_TEST_MONGODB_URI;
@@ -122,6 +146,7 @@ test("funding workflow uses MongoDB, SDK-signed test fixtures and mocked Stripe 
     assert.equal((await checkout(other, { ...creation, amount: "1000.01" })).status, 400);
     assert.equal((await checkout(other, { ...creation, currency: "eur" })).status, 400);
     failOnce = true;
+    assert.equal((await checkout(owner, { ...creation, live: true })).status, 409);
     assert.equal((await checkout(owner, creation)).status, 503);
     const retries = await Promise.all([checkout(owner, creation), checkout(owner, creation)]);
     assert.deepEqual(retries.map(({ status }) => status), [200, 200]);
@@ -182,6 +207,19 @@ test("funding workflow uses MongoDB, SDK-signed test fixtures and mocked Stripe 
     }
     const original = await db.collection("fundings").findOne({ paymentReference: id });
     const { _id: _fixtureId, checkoutKey: _checkoutKey, ...verified } = original;
+    await db.collection("fundings").insertOne({
+      ...verified, liveMode: true, paymentReference: "cs_live_fixture", amountMinor: 700,
+    });
+    assert.equal((await call("/fundings?mode=live", owner)).status, 403);
+    for (const staff of [admin, volunteer]) {
+      const liveHistory = await call("/fundings?mode=live", staff);
+      assert.equal(liveHistory.status, 200);
+      assert.equal(liveHistory.data.historyLive, true);
+      assert.equal(liveHistory.data.statistics.amountMinor, 700);
+      const testHistory = await call("/fundings?mode=test", staff);
+      assert.equal(testHistory.data.historyLive, false);
+      assert.equal(testHistory.data.statistics.amountMinor, 525);
+    }
     await db.collection("fundings").insertOne({ ...verified, paymentReference: "cs_test_eurfixture", currency: "eur", amountMinor: 200 });
     const separated = await call("/dashboard/statistics", admin);
     assert.deepEqual(separated.data.fundingTotals, [{ currency: "eur", amountMinor: 200 }, { currency: "usd", amountMinor: 525 }]);

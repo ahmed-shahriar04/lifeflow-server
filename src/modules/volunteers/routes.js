@@ -7,7 +7,7 @@ import { validate } from "../../middleware/validate.js";
 import ApiError from "../../utils/ApiError.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
 import { objectIdSchema } from "../../utils/validation.js";
-import { getDistrict, getUpazilas } from "../locations/locations.js";
+import { getLocationNames } from "../locations/locations.js";
 import { applications, applicationTransaction, nextTimestamp, reviewApplication } from "./review.js";
 
 const statuses = ["pending", "approved", "rejected"];
@@ -27,13 +27,13 @@ const emptyBody = z.strictObject({}).optional();
 const retryDelay = 24 * 60 * 60 * 1000;
 const readOptions = { timeoutMS: 3000 };
 const order = { createdAt: -1, _id: -1 };
-const profileFields = { name: 1, email: 1, image: 1, role: 1, status: 1, bloodGroup: 1, district: 1, upazila: 1 };
+const profileFields = { demo: 1, name: 1, email: 1, image: 1, role: 1, status: 1, bloodGroup: 1, district: 1, upazila: 1 };
 
 function profile(user) {
   if (!user) return null;
   const { name, email, image, role, status, bloodGroup, district, upazila } = user;
-  return { name, email, image, role, status, bloodGroup, district: getDistrict(district)?.name,
-    upazila: getUpazilas(district).find(({ id }) => id === upazila)?.name };
+  return { name, email, image, role, status, bloodGroup,
+    ...getLocationNames(district, upazila, user.demo === true) };
 }
 
 function present(record) {
@@ -98,7 +98,14 @@ export function createVolunteerRouter(authOrigin, database = getDatabase) {
     const withApplicant = [
       { $lookup: { from: "user", localField: "userId", foreignField: "_id", as: "applicant",
         pipeline: [{ $project: profileFields }] } },
-      { $set: { applicant: { $first: "$applicant" } } },
+      { $lookup: { from: "user", let: { email: { $cond: [
+        { $and: [{ $eq: ["$demo", true] }, { $eq: [{ $type: "$userId" }, "missing"] }, { $eq: [{ $type: "$applicantEmail" }, "string"] }] },
+        "$applicantEmail", null,
+      ] } }, pipeline: [
+        { $match: { $expr: { $and: [{ $ne: ["$$email", null] }, { $eq: ["$email", "$$email"] }] } } },
+        { $project: profileFields }, { $limit: 1 },
+      ], as: "importedApplicant" } },
+      { $set: { applicant: { $ifNull: [{ $first: "$applicant" }, { $first: "$importedApplicant" }] } } },
     ];
     const pipeline = [{ $match: filter }, { $sort: order }];
     if (query.search) {
@@ -110,7 +117,7 @@ export function createVolunteerRouter(authOrigin, database = getDatabase) {
       totals: [{ $count: "total" }],
     } });
     const { rows, totals } = await applications(db).aggregate(pipeline, readOptions).next();
-    res.json({ applications: rows.map((row) => ({ ...present(row), applicant: profile(row.applicant) })),
+    res.json({ applications: rows.map((row) => ({ ...present(row), applicant: profile(row.applicant), reviewable: row.userId instanceof ObjectId })),
       pagination: getPaginationMetadata(query, totals[0]?.total ?? 0) });
   });
 

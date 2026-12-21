@@ -17,7 +17,7 @@ import { createUsersRouter } from "./modules/users/routes.js";
 import { createHealthRouter } from "./routes/health.js";
 import ApiError from "./utils/ApiError.js";
 
-export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustProxy = false, app = express() }) {
+export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustProxy = false, includeFixtures = false, app = express() }) {
   app.disable("x-powered-by");
   app.set("trust proxy", trustProxy);
   app.use(helmet());
@@ -60,10 +60,10 @@ export function createApp({ clientOrigins, authOrigin, prepareDatabase, trustPro
   app.use("/api/ai", createChatRouter());
   app.use("/api/locations", locationRouter);
   app.use("/api/uploads/avatar", createAvatarRouter(clientOrigins));
-  app.use("/api/donation-requests", createDonationRouter(authOrigin));
+  app.use("/api/donation-requests", createDonationRouter(authOrigin, undefined, includeFixtures));
   app.use("/api/volunteer-applications", createVolunteerRouter(authOrigin));
   app.use("/api/dashboard", createDashboardRouter(authOrigin));
-  app.use("/api/donors", createDonorRouter());
+  app.use("/api/donors", createDonorRouter(undefined, includeFixtures));
   app.use("/api/fundings", createFundingRouter(authOrigin, undefined, stripe));
   app.use("/api", createPublicRouter(clientOrigins));
   app.use(notFound);

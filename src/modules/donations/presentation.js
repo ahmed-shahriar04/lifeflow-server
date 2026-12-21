@@ -1,7 +1,7 @@
-import { getDistrict, getUpazilas } from "../locations/locations.js";
+import { getLocationNames } from "../locations/locations.js";
 
 export const publicFields = {
-  recipientName: 1, recipientDistrict: 1, recipientUpazila: 1, bloodGroup: 1,
+  recipientName: 1, recipientDistrict: 1, recipientUpazila: 1, district: 1, upazila: 1, bloodGroup: 1,
   donationDate: 1, donationTime: 1, status: 1, demo: 1,
 };
 
@@ -12,12 +12,15 @@ export const privateFields = {
 
 export function presentPublic(row) {
   const { _id, recipientName, recipientDistrict, recipientUpazila, bloodGroup, donationDate, donationTime, status, demo } = row;
+  const location = demo === true
+    ? getLocationNames(recipientDistrict ?? row.district, recipientUpazila ?? row.upazila, true)
+    : getLocationNames(recipientDistrict, recipientUpazila);
   return {
     id: _id.toHexString(), recipientName, bloodGroup,
     donationDate: donationDate instanceof Date ? donationDate.toISOString().slice(0, 10) : donationDate,
     donationTime, status, ...(demo === true ? { demo: true } : {}),
-    district: getDistrict(recipientDistrict)?.name ?? "",
-    upazila: getUpazilas(recipientDistrict).find(({ id }) => id === recipientUpazila)?.name ?? "",
+    district: location.district ?? "",
+    upazila: location.upazila ?? "",
   };
 }
 
@@ -26,6 +29,9 @@ export function isOwner(row, user) {
 }
 
 export function permissions(row, user) {
+  if (!row.requesterId || !(row.updatedAt instanceof Date)) {
+    return { edit: false, remove: false, confirm: false, changeStatus: false };
+  }
   const owner = isOwner(row, user);
   const manage = user.role === "admin" || user.role === "volunteer";
   const edit = user.role === "admin" || (user.role === "donor" && owner);
@@ -49,7 +55,7 @@ export async function loadPeople(db, ids) {
 export function presentManaged(row, user, people) {
   return {
     ...presentPublic(row),
-    updatedAt: row.updatedAt.toISOString(),
+    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt ?? null,
     donor: ["inprogress", "done"].includes(row.status) ? people.get(row.donorId?.toHexString()) ?? null : null,
     requester: people.get(row.requesterId?.toHexString()) ?? null,
     hospitalName: row.hospitalName,
@@ -60,7 +66,7 @@ export function presentManaged(row, user, people) {
 export function presentDetails(row, user, people) {
   return {
     ...presentManaged(row, user, people),
-    requester: people.get(row.requesterId.toHexString()) ?? null,
+    requester: people.get(row.requesterId?.toHexString()) ?? null,
     recipientDistrict: row.recipientDistrict,
     recipientUpazila: row.recipientUpazila,
     hospitalName: row.hospitalName,

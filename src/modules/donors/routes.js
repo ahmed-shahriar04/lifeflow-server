@@ -6,9 +6,11 @@ import { validate } from "../../middleware/validate.js";
 import { getPagination, getPaginationMetadata, paginationSchema } from "../../utils/pagination.js";
 import { bloodGroupSchema } from "../../utils/validation.js";
 import ApiError from "../../utils/ApiError.js";
-import { districts, getDistrict, getUpazilas, isValidLocation } from "../locations/locations.js";
+import { districts, getDistrict, getLocationNames, getUpazilas, isValidLocation } from "../locations/locations.js";
 
 const locationPairs = districts.flatMap(({ id }) => getUpazilas(id).map((upazila) => id + ":" + upazila.id));
+const fixtureLocationPairs = districts.flatMap((district) =>
+  getUpazilas(district.id).map((upazila) => district.name + ":" + upazila.name));
 const locationId = z.string().regex(/^[1-9]\d{0,5}$/);
 const searchQuery = paginationSchema.extend({
   bloodGroup: bloodGroupSchema.optional(),
@@ -17,12 +19,13 @@ const searchQuery = paginationSchema.extend({
 }).refine(({ bloodGroup, districtId, upazilaId }) =>
   (!bloodGroup && !districtId && !upazilaId) || Boolean(bloodGroup && isValidLocation(districtId, upazilaId)));
 const fieldString = (field) => ({ $convert: { input: "$" + field, to: "string", onNull: "", onError: "" } });
-const publicLocations = { $in: [{ $concat: [fieldString("district"), ":", fieldString("upazila")] }, locationPairs] };
+const locationPair = { $concat: [fieldString("district"), ":", fieldString("upazila")] };
+const publicLocations = { $in: [locationPair, locationPairs] };
 
 const publicAvatar = /^https:\/\/(?:i\.ibb\.co|lh3\.googleusercontent\.com)\/[^\s\\]+$/;
 const options = { timeoutMS: 2500 };
 
-export function createDonorRouter(database = getDatabase) {
+export function createDonorRouter(database = getDatabase, includeFixtures = false) {
   const router = Router();
   const searchLimit = rateLimit({
     windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false,
@@ -34,12 +37,20 @@ export function createDonorRouter(database = getDatabase) {
     const { skip } = getPagination({ page, limit });
     const exactFields = {
       role: "donor", status: "active", donorSearchVisible: true,
-      ...(bloodGroup ? { bloodGroup, district: districtId, upazila: upazilaId } : {}),
+      ...(bloodGroup ? { bloodGroup } : {}),
     };
     const profileImage = {
       image: { $type: "string", $regex: publicAvatar },
       $expr: { $eq: [{ $type: "$image" }, "string"] },
     };
+    const selectedPair = bloodGroup ? districtId + ":" + upazilaId : null;
+    const fixturePairs = selectedPair
+      ? [getDistrict(districtId).name + ":" + getUpazilas(districtId).find(({ id }) => id === upazilaId).name]
+      : fixtureLocationPairs;
+    const canonicalLocation = selectedPair ? { $eq: [locationPair, selectedPair] } : publicLocations;
+    const locationFilter = includeFixtures ? { $or: [
+      canonicalLocation, { $and: [{ $eq: ["$demo", true] }, { $in: [locationPair, fixturePairs] }] },
+    ] } : canonicalLocation;
     const filter = {
       ...exactFields,
       ...(!bloodGroup && { bloodGroup: { $in: bloodGroupSchema.options } }),
@@ -48,16 +59,18 @@ export function createDonorRouter(database = getDatabase) {
       $expr: { $and: [
         ...Object.entries(exactFields).map(([key, value]) => ({ $eq: ["$" + key, value] })),
         { $eq: [{ $type: "$name" }, "string"] },
-        ...(!bloodGroup ? [publicLocations, ...["bloodGroup", "district", "upazila"].map((field) => ({ $eq: [{ $type: "$" + field }, "string"] }))] : []),
+        locationFilter,
+        ...["bloodGroup", "district", "upazila"].map((field) => ({ $eq: [{ $type: "$" + field }, "string"] })),
       ] },
     };
 
     try {
       const db = database();
-      filter.$or = isDemoDatabase(db)
+      const showFixtures = includeFixtures || isDemoDatabase(db);
+      filter.$or = showFixtures
         ? [profileImage, { demo: true, $expr: { $eq: ["$demo", true] } }]
         : [profileImage];
-      if (!isDemoDatabase(db)) filter.demo = { $ne: true };
+      if (!showFixtures) filter.demo = { $ne: true };
       const users = db.collection("user");
       const [rows, total] = await Promise.all([
         users.find(filter, {
@@ -70,8 +83,7 @@ export function createDonorRouter(database = getDatabase) {
           name: name.replace(/\S+@\S+\.\S+/g, "").trim() || "Registered donor",
           image: typeof image === "string" && publicAvatar.test(image) ? image.split(/[?#]/, 1)[0] : null,
           ...(demo === true ? { demo: true } : {}), bloodGroup,
-          district: getDistrict(district)?.name,
-          upazila: getUpazilas(district).find(({ id }) => id === upazila)?.name,
+          ...getLocationNames(district, upazila, includeFixtures && demo === true),
         })),
         pagination: getPaginationMetadata({ page, limit }, total),
       });

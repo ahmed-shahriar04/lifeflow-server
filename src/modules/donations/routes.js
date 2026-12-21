@@ -127,7 +127,7 @@ export function createDonationRouter(authOrigin, database = getDatabase, include
     await managedList(res, {});
   });
 
-  router.post("/", ...auth, donors, validate({ body: donationInput }), async (_req, res) => {
+  router.post("/", ...auth, requireRoles("donor", "volunteer", "admin"), validate({ body: donationInput }), async (_req, res) => {
     const now = new Date();
     const result = await requests().insertOne({
       ...res.locals.input.body, requesterId: res.locals.user._id, donorId: null,

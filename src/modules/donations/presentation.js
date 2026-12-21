@@ -38,7 +38,7 @@ export function permissions(row, user) {
   return {
     edit,
     remove: edit,
-    confirm: row.status === "pending" && !row.donorId && !owner && (row.demo === true) === (user.demo === true),
+    confirm: user.role === "donor" && row.status === "pending" && !row.donorId && !owner && (row.demo === true) === (user.demo === true),
     changeStatus: row.status === "inprogress" && (manage || owner),
   };
 }

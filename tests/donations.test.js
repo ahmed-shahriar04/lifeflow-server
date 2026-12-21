@@ -96,7 +96,13 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.equal((await send("/mine")).status, 401);
       assert.equal((await create(blocked)).status, 403);
       assert.equal((await create(incomplete)).status, 403);
-      assert.equal((await create(volunteer)).status, 403);
+      const volunteerRequest = await create(volunteer);
+      assert.equal(volunteerRequest.status, 201);
+      const volunteerRecord = await db.collection("donationRequests").findOne({ _id: new ObjectId(volunteerRequest.data.id) });
+      assert.equal(volunteerRecord.requesterId.toHexString(), volunteer._id.toHexString());
+      assert.equal(volunteerRecord.status, "pending");
+      assert.equal((await send(path + "/confirm", { user: volunteer, method: "POST", body: {} })).status, 409);
+      assert.equal((await send("/" + volunteerRequest.data.id, { user: admin, method: "DELETE" })).status, 204);
       for (const user of [blocked, blockedVolunteer, blockedAdmin]) {
         assert.equal((await send("/manage", { user })).status, 403);
         assert.equal((await send(path, { user })).status, 403);

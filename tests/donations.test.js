@@ -163,6 +163,9 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.equal((await send(path, { user: winner })).status, 200);
       assert.equal((await send(path, { user: volunteer })).status, 200);
       assert.equal((await send("/mine?status=inprogress", { user: owner })).data.requests[0].donor.email, winner.email);
+      assert.deepEqual((await send("/assigned?status=inprogress", { user: winner })).data.requests.map(({ id }) => id), [stored._id.toHexString()]);
+      assert.equal((await send("/assigned", { user: loser })).data.requests.length, 0);
+      assert.equal((await send("/assigned", { user: volunteer })).status, 403);
       assert.equal((await send("/manage", { user: donor })).status, 403);
       const managed = (await send("/manage?status=inprogress", { user: volunteer })).data.requests[0];
       assert.equal(managed.actions.changeStatus, true);
@@ -173,6 +176,7 @@ test("MongoDB donation workflow, donor overview and profile authorization",
       assert.equal((await status(winner, "done")).status, 403);
       assert.equal((await status(owner, "pending")).status, 400);
       assert.equal((await status(volunteer, "done")).status, 204);
+      assert.equal((await send("/assigned?status=done", { user: winner })).data.requests[0].status, "done");
       assert.equal((await status(admin, "canceled")).status, 409);
       const extra = await create(owner);
       const extraPath = "/" + extra.data.id;

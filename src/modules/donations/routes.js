@@ -101,6 +101,10 @@ export function createDonationRouter(authOrigin, database = getDatabase, include
     await managedList(res, { requesterId: res.locals.user._id });
   });
 
+  router.get("/assigned", ...auth, donors, validate({ query: donationFilters }), async (_req, res) => {
+    await managedList(res, { donorId: res.locals.user._id });
+  });
+
   router.get("/mine/statistics", ...auth, donors, async (_req, res) => {
     const user = res.locals.user;
     const filter = { requesterId: user._id };

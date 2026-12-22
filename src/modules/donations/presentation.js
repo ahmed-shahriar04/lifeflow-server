@@ -1,3 +1,4 @@
+import { matchesRedCellGroup } from "./red-cell-compatibility.js";
 import { getLocationNames } from "../locations/locations.js";
 
 export const publicFields = {
@@ -38,7 +39,8 @@ export function permissions(row, user) {
   return {
     edit,
     remove: edit,
-    confirm: user.role === "donor" && row.status === "pending" && !row.donorId && !owner && (row.demo === true) === (user.demo === true),
+    confirm: user.role === "donor" && row.status === "pending" && !row.donorId && !owner && (row.demo === true) === (user.demo === true)
+      && matchesRedCellGroup(user.bloodGroup, row.bloodGroup),
     changeStatus: row.status === "inprogress" && (manage || owner),
   };
 }

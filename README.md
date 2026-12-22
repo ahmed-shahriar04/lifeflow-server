@@ -107,7 +107,7 @@ ABO/Rh red-cell matching is not a clinical eligibility determination. A donation
 
 ### Evaluation data
 
-Use `?view=evaluation` on donor search and the public request directory to select labeled fictional records, separate from operational results. Evaluation donors can accept compatible fictional requests as evaluation assignments. Ordinary donor accounts keep their test preview local. Sample records are not genuine medical emergencies.
+Use `?view=evaluation` on donor search and the public request directory to select labeled fictional records, separate from operational results. Evaluation donors can accept compatible fictional requests as evaluation assignments. Sample records are not genuine medical emergencies.
 
 ## Technology stack
 

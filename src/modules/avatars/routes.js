@@ -6,12 +6,12 @@ import ApiError from "../../utils/ApiError.js";
 export const imageTypes = new Map([
   ["image/jpeg", "jpeg"], ["image/png", "png"], ["image/webp", "webp"],
 ]);
-export const sizeLimit = 2 * 1024 * 1024;
+export const sizeLimit = 1024 * 1024;
 
 export async function normalizeAvatar(buffer, contentType) {
   const format = imageTypes.get(contentType);
   if (!format || !Buffer.isBuffer(buffer) || !buffer.length || buffer.length > sizeLimit) {
-    throw new ApiError(400, "Upload a JPEG, PNG, or WebP image up to 2 MB.");
+    throw new ApiError(400, "Upload a JPEG, PNG, or WebP image up to 1 MB.");
   }
 
   try {

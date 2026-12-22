@@ -4,6 +4,8 @@ The Express and MongoDB API handles blood requests, donor search, staff operatio
 
 - [Live LifeFlow website](https://lifeflowbd.vercel.app/)
 - [Live API](https://lifeflow-server-eta.vercel.app/)
+- [API health](https://lifeflow-server-eta.vercel.app/api/health)
+- [Public requests](https://lifeflow-server-eta.vercel.app/api/donation-requests) · [Public donor search API](https://lifeflow-server-eta.vercel.app/api/donors/search)
 - [Database readiness](https://lifeflow-server-eta.vercel.app/api/health/ready)
 - [Server repository](https://github.com/ahmed-shahriar04/lifeflow-server)
 - [Client repository](https://github.com/ahmed-shahriar04/lifeflow-client)
@@ -16,13 +18,15 @@ The Express and MongoDB API handles blood requests, donor search, staff operatio
 | `GET /api/locations/districts`, `GET /api/locations/upazilas?districtId=...` | Public district and upazila options. |
 | `GET /api/donors/search` | Public paginated search of opted-in donor profiles with no contact details. |
 | `GET /api/donation-requests` | Public pending-request summaries. Signed-in actions enforce ownership and staff permissions. |
+| `GET /api/donation-requests/mine`, `GET /api/donation-requests/assigned` | Authenticated donors can browse requests they created and requests assigned to them, with status filtering and pagination. |
+| `POST /api/donation-requests/:id/confirm` | Authenticated donor acceptance checks ownership, pending status, standard ABO/Rh red-cell compatibility, and evaluation account access before assigning the donor. |
 | `GET /api/users`, `GET /api/volunteer-applications` | Admin account management and application review. |
 | `GET /api/dashboard/statistics` | Staff request analytics and verified funding totals. |
 | `GET /api/fundings`, `POST /api/fundings/checkout` | Authenticated verified history and Stripe Checkout. Only staff can explicitly select test or live history with `?mode=test` or `?mode=live`. |
 | `POST /api/webhooks/stripe` | Verifies Stripe signatures against the raw request body before reconciling payment records. |
 | `POST /api/contact`, `POST /api/ai/chat` | Contact form submission and Gemini-powered educational chat. |
 
-For project evaluation, `?view=evaluation` on donor search and the public request directory selects labeled fictional records. These records stay separate from public operational results. The frontend renders their evaluation request cards without donation actions.
+For project evaluation, `?view=evaluation` on donor search and the public request directory selects labeled fictional records. These records stay separate from public operational results. The frontend offers a test preview. Evaluation donors can accept compatible fictional requests as evaluation assignments, and ordinary donor accounts keep their preview local.
 
 ## Local setup
 
@@ -35,7 +39,7 @@ npm run dev
 
 Run the [client](https://github.com/ahmed-shahriar04/lifeflow-client) in a separate terminal. The API listens on port 5000 by default. `npm start` runs the Express listener with graceful shutdown.
 
-Run `npm test` for backend tests. To include MongoDB integration tests, set `LIFEFLOW_TEST_MONGODB_URI` to an isolated loopback MongoDB instance. Staff and volunteer transaction tests require a replica set. The stack includes Express, MongoDB, Zod, JOSE, Helmet, CORS, express-rate-limit, Sharp, the Stripe SDK, and Gemini REST.
+Run `npm test` for backend tests. To include MongoDB integration tests, set `LIFEFLOW_TEST_MONGODB_URI` to an isolated loopback MongoDB instance. Staff and volunteer transaction tests require a replica set. The stack includes Express, MongoDB, Zod, JOSE, Helmet, CORS, express-rate-limit, dotenv, Sharp, the Stripe SDK, and Gemini REST.
 
 | Variable | Purpose |
 | --- | --- |
